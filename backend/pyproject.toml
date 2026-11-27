@@ -1,0 +1,45 @@
+[project]
+name = "waterpoint"
+version = "0.1.0"
+description = "Satellite indicator time series for NGO water points"
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb>=2.0.1",
+    "earthengine-api>=1.7.53",
+    "fastapi>=0.165.0",
+    "numpy>=2.5.5",
+    "odc-stac>=0.5.3",
+    "pandas>=3.1.1",
+    "pyarrow>=26.0.1",
+    "pyproj>=3.8.0",
+    "pystac-client>=0.9.1",
+    "python-dotenv>=1.2.4",
+    "rioxarray>=0.23.0",
+    "shapely>=2.2.0",
+    "typer>=0.29.3",
+    "uvicorn[standard]>=0.54.0",
+    "xarray>=2026.9.0",
+]
+
+[project.scripts]
+pipeline = "waterpoint.pipeline.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["typer.Option"]

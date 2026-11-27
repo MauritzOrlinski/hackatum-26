@@ -1,0 +1,130 @@
+import {
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+
+import type { Timeseries } from "~/lib/api";
+
+const SITE_COLOR = "#257de0";
+const CONTROL_COLOR = "#f47230";
+const AXIS_START = Date.UTC(2019, 0, 1);
+
+interface Point {
+  t: number; // middle of the period, ms
+  label: string;
+  site: number | null;
+  control: number | null;
+}
+
+const ts = (isoDate: string) => Date.parse(`${isoDate}T00:00:00Z`);
+
+/** Join the site and control series on period_start. */
+function toPoints(data: Timeseries, periodLabel: (start: string, end: string) => string): Point[] {
+  const byStart = new Map<string, Point>();
+  for (const kind of ["site", "control"] as const) {
+    for (const v of data[kind]?.values ?? []) {
+      let p = byStart.get(v.period_start);
+      if (!p) {
+        p = {
+          t: (ts(v.period_start) + ts(v.period_end)) / 2,
+          label: periodLabel(v.period_start, v.period_end),
+          site: null,
+          control: null,
+        };
+        byStart.set(v.period_start, p);
+      }
+      p[kind] = v.value;
+    }
+  }
+  return [...byStart.values()].sort((a, b) => a.t - b.t);
+}
+
+interface Props {
+  data: Timeseries;
+  unit: string;
+  decimals: number;
+  showDots: boolean;
+  periodLabel: (start: string, end: string) => string;
+  emptyHint: string;
+}
+
+/** Site vs. control over time, with a vertical marker at the install date. */
+export function SeriesChart({ data, unit, decimals, showDots, periodLabel, emptyHint }: Props) {
+  const points = toPoints(data, periodLabel);
+  if (!points.some((p) => p.site !== null || p.control !== null)) {
+    return <p className="rounded bg-gray-50 p-3 text-sm text-gray-600">{emptyHint}</p>;
+  }
+
+  const end = Math.max(Date.now(), points[points.length - 1].t);
+  const yearTicks: number[] = [];
+  for (let y = 2019; Date.UTC(y, 0, 1) <= end; y++) yearTicks.push(Date.UTC(y, 0, 1));
+  const install = data.install_date ? ts(data.install_date) : null;
+  const fmt = (v: number) => v.toFixed(decimals);
+
+  return (
+    <ResponsiveContainer width="100%" height={220}>
+      <LineChart data={points} margin={{ top: 18, right: 12, bottom: 0, left: 0 }}>
+        <CartesianGrid stroke="#e7e7e7" vertical={false} />
+        <XAxis
+          dataKey="t"
+          type="number"
+          scale="time"
+          domain={[AXIS_START, end]}
+          ticks={yearTicks}
+          tickFormatter={(t: number) => String(new Date(t).getUTCFullYear())}
+          tick={{ fontSize: 11, fill: "#6b6b6b" }}
+          stroke="#c9c9c9"
+        />
+        <YAxis
+          width={44}
+          domain={["auto", "auto"]}
+          tickFormatter={fmt}
+          tick={{ fontSize: 11, fill: "#6b6b6b" }}
+          stroke="#c9c9c9"
+        />
+        <Tooltip
+          labelFormatter={(_, payload) => payload?.[0]?.payload?.label ?? ""}
+          formatter={(value, name) => [`${fmt(Number(value))}${unit ? ` ${unit}` : ""}`, name]}
+          contentStyle={{ fontSize: 12 }}
+        />
+        <Legend
+          iconType="plainline"
+          itemSorter={null}
+          wrapperStyle={{ fontSize: 12 }}
+          formatter={(name) => <span style={{ color: "#1a1a1a" }}>{name}</span>}
+        />
+        {install !== null && (
+          <ReferenceLine
+            x={install}
+            stroke="#1a1a1a"
+            strokeDasharray="4 3"
+            label={{ value: "Installed", position: "top", fontSize: 11, fill: "#1a1a1a" }}
+          />
+        )}
+        <Line
+          name="Site (1 km)"
+          dataKey="site"
+          stroke={SITE_COLOR}
+          strokeWidth={2}
+          dot={showDots ? { r: 4, fill: SITE_COLOR, stroke: "#fff", strokeWidth: 2 } : false}
+          isAnimationActive={false}
+        />
+        <Line
+          name="Control (2–5 km ring)"
+          dataKey="control"
+          stroke={CONTROL_COLOR}
+          strokeWidth={2}
+          dot={showDots ? { r: 4, fill: CONTROL_COLOR, stroke: "#fff", strokeWidth: 2 } : false}
+          isAnimationActive={false}
+        />
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}

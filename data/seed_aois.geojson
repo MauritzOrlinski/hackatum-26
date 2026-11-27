@@ -1,0 +1,35 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [33.05, 3.35] },
+      "properties": { "id": "ug-kitgum-01", "name": "Kitgum East (placeholder)", "install_date": "2021-03-15" }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [34.2, 2.95] },
+      "properties": { "id": "ug-kotido-01", "name": "Kotido South (placeholder)", "install_date": "2022-06-01" }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [33.2, 2.45] },
+      "properties": { "id": "ug-otuke-01", "name": "Otuke (placeholder)", "install_date": "2020-09-10" }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [33.9, 2.05] },
+      "properties": { "id": "ug-katakwi-01", "name": "Katakwi North (placeholder)", "install_date": "2023-02-20" }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [30.95, -0.75] },
+      "properties": {
+        "id": "ug-isingiro-01",
+        "name": "Isingiro (placeholder)",
+        "install_date": "2021-11-05",
+        "dry_season_months": [6, 7, 8]
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+# Render blueprint: one free Docker web service that serves the API and the website.
+# In Render: New > Blueprint > pick this repository.
+services:
+  - type: web
+    name: waterpoint
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
