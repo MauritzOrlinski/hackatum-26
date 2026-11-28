@@ -244,6 +244,31 @@ uv run pipeline compute --indicator buildings --aoi all   # heavy: Earth Engine 
 All indicators sit behind one interface, `fetch_timeseries(aoi_geometry, start, end) -> rows`
 (`providers/base.py`), so a source can be swapped without touching the pipeline.
 
+**`library_walk_probability`** (`pipeline/markov.py`). For each settlement, simulate
+`n_walks` independent random walks of up to `max_steps` moves along the current
+OSM `walk` network, choosing uniformly among outgoing neighbours, and count the
+fraction of walks that step within `snap_tolerance_m` of a mapped library.
+The same random draws are reused across scenarios, so a scenario with more
+libraries never scores below one with fewer. Library positions come from the
+free ohsome API (HeiGIT), which replays OSM edit history, so a yearly series is
+possible back to 2007; the road graph is the current one, since rural roads
+change slowly. This is a screening heuristic, not routing, and OSM-mapped
+libraries reflect mapper effort as well as real facilities.
+
+```sh
+cd backend
+uv run pipeline compute-walk-accessibility --country UG            # single snapshot
+uv run pipeline compute-walk-accessibility-by-year --country UG \
+  --years 2016-2026                                                # yearly series
+```
+
+Persisted as `indicator_value.indicator = 'library_walk_probability'` with
+`source = 'osm_random_walk'`, `period_start = 1 January` of each year (yearly
+mode) or the road-graph snapshot date (single mode), and `meta.caveat =
+"approximation, not routing"`.
+
+
+
 ## Data model (DuckDB, `data/app.duckdb`)
 
 - `aoi(id, name, kind, parent_point_id, geom, install_date, meta)`: `kind` is
