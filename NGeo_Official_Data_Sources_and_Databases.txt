@@ -1,0 +1,234 @@
+NGEO
+OFFICIAL DATA SOURCES AND DATABASE REGISTER
+Datasets, registries, geospatial indicators, and planned data inputs
+Prepared: 29 November 2026
+
+DOCUMENT PURPOSE
+This text register consolidates the NGeo Official Data Sources Register with the additional data sources and proposed school-accessibility and Impact Finance elements supplied by the project team.
+
+IMPORTANT STATUS NOTE
+This document distinguishes:
+1. Sources and database elements documented in the original NGeo project documentation.
+2. Additional sources or uses described in the newly supplied project notes but not independently confirmed in the original architecture documentation.
+3. Proposed or simulated components that should not be presented as live, deployed datasets unless verified in the current repository and pipeline.
+
+The original project documentation identifies DuckDB at data/app.duckdb as a generated local database. The database file is not committed to Git and must be rebuilt through the project pipeline. The documented first full rebuild takes approximately three hours and requires Google Earth Engine access for relevant indicators.
+
+1. INTERNAL PLATFORM DATABASES
+
+1.1 DuckDB — data/app.duckdb
+Role: Core analytical database generated locally by the NGeo data pipeline.
+Documented tables:
+- region — administrative regions and boundaries.
+- organisation — organisations named on activities.
+- intervention — activities by sector and place.
+- intervention_org — relationships between activities and organisations.
+- intervention_area — activity geometry / area information.
+- region_indicator — yearly district-level indicators.
+- aoi — analysed site and comparison-control areas.
+- indicator_value — time-series indicator values, quality, source and metadata.
+- pipeline_run — pipeline execution status, parameters and logs.
+- water_point — individual WPdx water-point records.
+
+Additional tables mentioned in the newly supplied school-accessibility notes:
+- ngo_schools
+- hospitals
+
+These two tables are proposed or newly described additions in the supplied notes; their presence in the deployed database/schema should be confirmed before describing them as implemented.
+
+1.2 NGO / Project Directory
+The project uses IATI-derived organisation and activity information, with local processed data as part of the application pipeline. The supplied notes also refer to custom local CSV/JSON data. Confirm the current repository and pipeline to establish the exact local files and whether any custom records are maintained separately.
+
+2. CORE DATASETS DOCUMENTED IN THE ORIGINAL NGEO PROJECT
+
+2.1 IATI — International Aid Transparency Initiative
+Use: Development activities and organisations, including activity locations, sectors, dates, budgets and organisation relationships. Used for the organisation directory, activity mapping and NGO activity analysis.
+Access/source: Official IATI bulk data archive:
+https://bulk-data.iatistandard.org/iati-data.zip
+
+2.2 WPdx — Water Point Data Exchange
+Use: Water-point records including coordinates, installation year, installer, reporting organisation, report date and functional-status fields. Loaded into the water_point table.
+Dataset identified in project documentation: WPdx+ dataset eqje-vguj.
+Website:
+https://data.waterpointdata.org
+
+2.3 Sentinel-2
+Use: Satellite imagery used to calculate dry-season NDVI (ndvi_dry) for analysed areas of interest. Scene cloud filtering and valid-pixel quality information are applied.
+Access: Through the project's satellite-data provider pipeline.
+
+2.4 NOAA / VIIRS Night-time Lights
+Use: Monthly mean radiance (avg_rad) used for the night-time-lights indicator (ntl), with cloud-free observation coverage (cf_cvg) as quality information.
+Earth Engine collection: NOAA/VIIRS/DNB/MONTHLY_V1/VCMSLCFG.
+Access: Google Earth Engine project credentials are required.
+
+2.5 Dynamic World
+Use: 10 m land-cover probability indicators, including dry-season cropland probability and annual built-up probability.
+Indicators: dw_crops_dry and dw_built.
+Access: Google Earth Engine.
+
+2.6 Open Buildings Temporal
+Use: Annual building-density estimates (buildings per km²), documented for 2016–2023.
+Access: Google Earth Engine. The original documentation notes that this computation is heavy and should not be parallelised.
+
+2.7 CHIRPS v3
+Use: Annual rainfall in millimetres, used as contextual information rather than as a project outcome.
+Access: Google Earth Engine.
+
+2.8 MODIS MOD13Q1
+Use: 250 m vegetation indicator used for dry-season NDVI (ndvi_dry_modis), documented from 2012 onward.
+Access: Google Earth Engine.
+
+2.9 Meta Relative Wealth Index (RWI)
+Use: Relative socioeconomic context at district level. The project ranks the index within each country because it is relative within a country.
+Coverage noted in the project documentation: 50 countries.
+
+2.10 OpenStreetMap (OSM)
+Use: Mapped roads, facilities and infrastructure; used for financial-access locations and walking-network accessibility analysis.
+Caveat: OSM-derived features are subject to mapping completeness and mapper effort.
+
+2.11 geoBoundaries
+Use: Administrative district and province boundaries used to construct geographic regions and aggregate indicators.
+
+2.12 Forest-project registry inputs
+Use: Forest carbon project records and published project boundaries, where available.
+Pipeline: load-forest.
+Caveat: Coverage and boundary availability vary.
+
+2.13 Energy-project registry inputs
+Use: Mini-grid and small power-plant locations used to represent electrification sites.
+Pipeline: load-energy.
+Initial coverage described in the project documentation: Uganda, Kenya, Tanzania, Rwanda and Ethiopia.
+
+3. SUPPORTING AND REFERENCE DATASETS DOCUMENTED IN THE ORIGINAL PROJECT
+
+These sources support cleaning, geographic matching, benchmarking or historical context. They are not all direct measures of project outcomes.
+
+- AidData geocoded research releases (10 releases): benchmark/reference material used during cleaning and geolocation checks for NGO activity data.
+- HDX HAPI operational presence: operational-presence reference used in NGO activity cleaning.
+- Natural Earth: capital-city reference data used during NGO location processing.
+- fieldmaps.io administrative codes: administrative reference codes, including P-codes, used to match activity locations to boundaries.
+- Code for IATI exchange rates and code lists: reference exchange rates and IATI code lists used in the NGO cleaning process.
+- HeiGIT ohsome API: historical OSM library mapping used in the library accessibility random-walk feature; yearly history is documented back to 2007.
+- DHS and LSMS-ISA: potential survey sources for measured socioeconomic outcomes. The original project documentation says these require registration and are described in docs/econ-sources.md. They should not be represented as unrestricted or universally loaded data.
+
+4. GEOSPATIAL AND INFRASTRUCTURE DATA — SCHOOL AND HOSPITAL ACCESSIBILITY NOTES
+
+The newly supplied project notes describe the following OSM uses:
+- Roads and pedestrian paths: used to build walking networks.
+- Healthcare facilities: described as inputs for a hospital-accessibility pipeline.
+- Education facilities tagged amenity=school: described as inputs for tracking school infrastructure associated with NGO activity.
+- Overpass API / OSMnx: tools and methods described for extracting OSM data.
+
+Status qualification:
+The original architecture register confirms OSM roads, facilities and walking-network accessibility analysis, and it documents a library accessibility random-walk feature. It does not independently confirm that the hospital-accessibility pipeline, school-accessibility feature, ngo_schools table, or amenity=school workflow is already deployed. Treat these as newly described additions or planned/implemented-to-be-verified features until checked in the live codebase.
+
+5. SATELLITE AND EARTH OBSERVATION DATA
+
+The original NGeo documentation explicitly identifies:
+- Sentinel-2 — dry-season NDVI.
+- NOAA/VIIRS DNB — night-time lights.
+- MODIS MOD13Q1 — dry-season vegetation indicator.
+- Dynamic World — cropland and built-up probabilities.
+- Open Buildings Temporal — annual building density.
+- CHIRPS v3 — annual rainfall context.
+
+The newly supplied notes additionally characterize these data as being accessed via Google Earth Engine and describe Open Buildings as useful for examining building density and infrastructure context around NGO schools. The original register confirms Google Earth Engine access for several of these collections and the building-density measure, but it does not establish that these satellite products directly verify school quality or school operation.
+
+6. FINANCIAL AND SOCIOECONOMIC DATA
+
+6.1 Meta Relative Wealth Index
+Documented use: Relative district-level socioeconomic context, ranked within country. It may help describe relative context or need, but it is not a direct measure of an individual household's wealth or a project's impact.
+
+6.2 Forest carbon project data
+Documented use: Forest carbon project records and published project boundaries where available.
+
+6.3 Energy mini-grid data
+Documented use: Mini-grid and small power-plant locations representing electrification sites.
+
+6.4 Additional finance datasets discussed for the proposed NGeo Impact Finance feature
+The original project register explicitly states that it does not establish a deployed NGO loan-repayment database, credit-risk dataset or loan-amount prediction model. The following are therefore requirements or proposed future data inputs, not confirmed current NGeo datasets:
+- NGO annual reports and audited financial statements.
+- NGO income and expenditure records.
+- Cash-flow statements and cash reserves.
+- Assets and liabilities.
+- Existing debt and repayment schedules.
+- Contracted revenues and confirmed grants.
+- Project-level revenue and operating-cost forecasts.
+- Loan principal, interest, fees, term and repayment schedule.
+- Guarantees or security, where applicable.
+- Historical repayment or default records from an authorized financing partner, if available and permitted.
+
+IATI budgets and transactions provide aid/project context; they should not be treated as a complete NGO balance sheet or proof of cash available for debt repayment.
+
+7. SIMULATED / MONTE CARLO DATA AND FINANCIAL MODELLING
+
+Financial cash-flow simulations are not a traditional external databank. The supplied project notes describe a backend model that may simulate revenue fluctuations, project delays and operating costs to examine repayment capacity, including the Debt Service Coverage Ratio (DSCR).
+
+Status qualification:
+The original NGeo architecture documentation does not establish that a deployed loan-repayment model or Monte Carlo credit-risk model currently exists. Such simulations should be labelled as simulated scenarios, not observed historical data. A DSCR assessment requires actual, appropriately sourced cash-flow and debt-service inputs. If those inputs are missing, the result should be reported as insufficient financial data rather than inferred from satellite indicators or socioeconomic proxies.
+
+8. INDICATORS DERIVED FROM SOURCE DATA
+
+- ndvi_dry — Sentinel-2; median dry-season NDVI per analysed area, computed from usable scenes and accompanied by quality information.
+- ntl — NOAA/VIIRS; monthly mean radiance over an area, with cloud-free observation coverage.
+- ndvi_dry_modis — MODIS MOD13Q1; median dry-season NDVI at 250 m, documented from 2012.
+- dw_crops_dry — Dynamic World; mean cropland probability during the dry season.
+- dw_built — Dynamic World; mean built-up probability per year.
+- buildings — Open Buildings Temporal; buildings per km² per year, documented for 2016–2023.
+- rain — CHIRPS v3; annual rainfall in millimetres, a contextual variable rather than an outcome.
+- library_walk_probability — OSM walking network plus ohsome library history; fraction of simulated random walks that approach a mapped library. This is a screening heuristic, not routing.
+- Relative Wealth Index — Meta RWI; relative district wealth context, ranked within country.
+- Forest loss / tree cover — forest project and satellite inputs; includes forest_loss_pct and dw_trees where computed.
+- Water-point functionality — WPdx; share of visited water points recorded with water / functional status, subject to visit coverage and status-field limitations.
+
+The supplied school-accessibility notes propose additional accessibility measures for schools and hospitals. The original register does not specify their final indicator names, formulas, or validated outputs. These should be documented after implementation is confirmed.
+
+9. DATA QUALITY, COVERAGE AND INTERPRETATION LIMITATIONS
+
+- Geographic and temporal coverage is uneven. The presence of a source does not mean every country, district, project or year is covered.
+- IATI activity locations do not fully trace every NGO activity to its true implementation location. Duplicate organisations are not merged in the documented implementation.
+- WPdx installer information is populated for only about 4% of Ugandan rows. The reporting organisation is populated, but it is not necessarily the installer.
+- WPdx status fields status_id and status_clean can disagree. Some installation years are implausible but are retained as reported.
+- Government/non-government classification of WPdx points is inferred from installer or reporting organisation in many cases; it is not a definitive source field.
+- The measured water-point change compares different points across periods because records carry the latest visit status. The documentation notes that only 81 districts had at least ten visits in both comparison periods.
+- Satellite indicators are proxies. Night-time lights do not measure income distribution; rainfall is contextual rather than an outcome. Coincidence between activity and measured change does not establish causation.
+- OSM facility and road coverage reflects mapping effort as well as real-world presence.
+- The library random-walk measure is a screening heuristic, not a route planner.
+- NGeo reports evidence found / inconclusive / no evidence with uncertainty intervals for observational estimates. These verdicts should not be interpreted as causal proof or a universal performance score.
+- Missing data should not be interpreted as zero performance or project failure.
+- Relative wealth and infrastructure context should not be used alone to penalize communities or projects in underserved areas.
+
+10. HACKATHON PRESENTATION — DATA SOURCES BY CRITERION
+
+Suggested explanation, subject to confirming which new features are deployed:
+
+Criterion A — Social impact and accessibility:
+NGeo combines NGO activity information from IATI with geospatial and environmental context from sources such as OpenStreetMap, Sentinel-2, CHIRPS, Dynamic World, Open Buildings Temporal, VIIRS, WPdx and Meta Relative Wealth Index. These sources help describe where activities occur and the surrounding context. They are observational indicators and proxies; they do not, by themselves, prove that an NGO caused an observed change. School and hospital accessibility can be presented as an additional feature only after the relevant extraction pipeline, tables and indicators have been verified.
+
+Criterion B — Financial sustainability:
+The existing documented data register does not establish a deployed loan-repayment database or credit-risk model. A future Impact Finance feature would need verified NGO financial statements, cash flows, debt-service information and relevant financing records. Monte Carlo simulations could then test scenarios for revenue changes, delays and costs. Simulated scenarios must be clearly distinguished from real financial observations.
+
+11. PUBLICATION AND DATA GOVERNANCE CHECKLIST
+
+Before formal publication:
+- Verify the live repository and pipeline configuration.
+- Confirm which proposed school and hospital components are implemented.
+- Record retrieval dates, dataset versions and geographic/time coverage.
+- Review licence, attribution and redistribution requirements for every source.
+- Confirm whether optional or registered-access sources have actually been downloaded and incorporated.
+- Do not publish private credentials, API keys, service-account files or personally identifying information.
+- Retain pipeline run logs, source version/retrieval metadata, transformation code version and generated database build date alongside each public release.
+- Confirm all new tables and indicators against the actual database schema before describing them as operational.
+
+12. SOURCE AND DOCUMENT STATUS
+
+Primary basis:
+The original NGeo project documentation and the five-page NGeo Official Data Sources Register supplied in this conversation.
+
+Supplemental basis:
+The project-team text supplied with the request, describing school accessibility, hospital accessibility, additional OSM extraction details and proposed Impact Finance simulations.
+
+This consolidated register is a documentation-based inventory, not an independent audit of the live repository, source licences, data downloads or production deployment. Confirm all additions against the current code and pipeline before presenting them as active production components.
+
+Suggested citation:
+NGeo Project. (2026). Official Data Sources and Database Register: Datasets, registries, geospatial indicators, and planned data inputs. Project documentation-based register.
