@@ -51,6 +51,9 @@ line-length = 110
 [tool.ruff.lint.per-file-ignores]
 "src/waterpoint/pipeline/markov.py" = ["BLE001", "S110", "UP017", "UP035", "I001", "ISC004", "C408"]
 "tests/test_markov.py" = ["BLE001", "S110", "UP017", "UP035", "I001", "ISC004", "C408"]
+# Likewise the funding engine (stress test of loan repayment).
+"src/waterpoint/funding/*.py" = ["C408", "F401", "I001", "ISC004", "PERF102", "PLR0402", "UP006", "UP012", "UP017", "UP035", "UP045"]
+"tests/test_funding.py" = ["C408", "F401", "I001", "ISC004", "PERF102", "PLR0402", "UP006", "UP012", "UP017", "UP035", "UP045"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["typer.Option", "typer.Argument"]

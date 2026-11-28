@@ -328,6 +328,17 @@ against the country) and the list of activities.
 | `GET /market?q=&limit=` | rated NGOs with our rate, market rate and number of quotes |
 | `GET /market/{id}/book` | one NGO: scorecard, rate build-up, quotes |
 | `POST /market/{id}/quotes` with `{"rate_pct": 7.5}` | records a quote, returns the updated book |
+| `POST /market/{id}/repayment` with loan and finances | stress test of a loan at the market rate; nothing is stored |
+
+**Could it repay?** On an NGO's page a loan (amount, years) and the NGO's finances (yearly
+income, operating costs, cash, payments on existing debt) can be entered. The funding engine in
+`backend/src/waterpoint/funding/` (see `docs/funding-review.md`) then runs 10,000 scenarios of
+income swings, late funding and cost shocks at the NGO's market rate and reports the share
+repaid on time, the debt cover (DSCR) and the largest affordable loan. `market.repayment_check`
+turns the share of failing scenarios into a default rate per year and the loan rate that would
+go with it. We hold no accounts, so the figures are whatever the user types, and the result is
+a scenario rate under assumed conditions, not a validated probability of default. It does not
+change the market rate.
 
 ## Deploy (Render, free plan)
 

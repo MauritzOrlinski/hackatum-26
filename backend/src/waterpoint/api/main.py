@@ -284,6 +284,27 @@ def market_quote(org_id: str, rate_pct: float = Body(..., embed=True)) -> dict:
         return market.book(con, org_id)
 
 
+@router.post("/market/{org_id:path}/repayment")
+def market_repayment(
+    org_id: str,
+    loan_amount: float = Body(..., gt=0),
+    years: int = Body(..., ge=1, le=30),
+    annual_income: float | None = Body(None, ge=0),
+    operating_costs: float | None = Body(None, ge=0),
+    available_cash: float | None = Body(None, ge=0),
+    existing_debt_service: float | None = Body(None, ge=0),
+) -> dict:
+    """Stress-test a loan to this NGO at its market rate with the finances given in the request
+    (see market.repayment_check). Nothing is stored."""
+    finances = {"annual_income": annual_income, "operating_costs": operating_costs,
+                "available_cash": available_cash, "existing_debt_service": existing_debt_service}  # fmt: skip
+    with db.connect(read_only=True) as con:
+        result = market.repayment_check(con, org_id, finances, loan_amount, years)
+    if result is None:
+        raise HTTPException(404, f"no rated NGO {org_id!r}")
+    return result
+
+
 @router.get("/financial-points")
 def financial_points() -> Response:
     """Banks, ATMs, mobile money agents and similar places from OpenStreetMap as GeoJSON

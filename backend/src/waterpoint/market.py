@@ -20,6 +20,7 @@ from math import log10
 from statistics import median
 
 from waterpoint import impact
+from waterpoint.funding import FinancialProfile, LoanTerms, as_dict, assess_repayment
 
 # --- assumptions: change them here, nowhere else ------------------------------
 
@@ -246,3 +247,60 @@ def add_quote(con, org_id: str, rate_pct: float) -> None:
         "INSERT INTO quote (organisation_id, rate_pct, created_at) VALUES (?, ?, ?)",
         [org_id, rate_pct, datetime.now(UTC).replace(tzinfo=None)],
     )
+
+
+# --- repayment check ----------------------------------------------------------
+
+
+def yearly_default_rate(repaid_share: float, years: int) -> float:
+    """The yearly default rate that gives `repaid_share` of loans repaid on time over
+    `years`: a stress test counts a loan as failed if any year falls short, so its result
+    covers the whole term, while the rate formula needs a rate per year."""
+    return 1 - max(0.0, min(1.0, repaid_share)) ** (1 / years)
+
+
+def repayment_check(con, org_id: str, finances: dict, loan_amount: float, years: int) -> dict | None:
+    """Can this NGO carry a loan at its market rate, given the finances someone entered?
+
+    Runs the stress test of waterpoint/funding (10,000 scenarios of income swings, late
+    funding and cost shocks) and turns the share of scenarios that fail into a yearly default
+    rate and the loan rate that would go with it. Nothing is stored, and the finances are
+    whatever the user typed: we hold no accounts. The result is a scenario rate under stated
+    assumptions, not a validated probability of default.
+    """
+    found = book(con, org_id)
+    if found is None:
+        return None
+    profile = FinancialProfile(
+        annual_income=finances.get("annual_income"),
+        operating_costs=finances.get("operating_costs"),
+        available_cash=finances.get("available_cash"),
+        existing_debt_service=finances.get("existing_debt_service"),
+        data_origin="unverified",
+    )
+    terms = LoanTerms(amount=loan_amount, annual_rate=found["market_rate_pct"] / 100, years=years)
+    result = as_dict(assess_repayment(profile, terms))
+    out = {
+        "status": result["status"],
+        "loan_rate_pct": found["market_rate_pct"],
+        "missing_information": result["missing_information"],
+        "cash_flow_for_debt": result["cfads"],
+        "dscr_min": result["dscr_min"],
+        "max_affordable_loan": result["max_affordable_loan_deterministic"],
+        "repaid_share": result["scenario_repayment_rate"],
+        "repaid_share_range": result["scenario_rate_range"],
+        "risk_category": result["risk_category"],
+        "risk_factors": result["risk_factors"],
+        "scenarios": result["simulation"].get("n_sims"),
+        "yearly_default_rate": None,
+        "rate_at_that_risk_pct": None,
+    }
+    if result["scenario_repayment_rate"] is not None:
+        pd = yearly_default_rate(result["scenario_repayment_rate"], years)
+        model = found["model"]
+        out["yearly_default_rate"] = round(pd, 4)
+        out["rate_at_that_risk_pct"] = round(
+            model["risk_free_pct"] + model["risk_premium_pct"] + 100 * pd * ASSUMPTIONS["loss_given_default"],
+            2,
+        )
+    return out

@@ -94,3 +94,32 @@ def test_market_rejects_impossible_quotes_and_unknown_ngos(client):
     assert client.post("/market/NGO-1/quotes", json={"rate_pct": 500}).status_code == 422
     assert client.post("/market/GOV-1/quotes", json={"rate_pct": 5}).status_code == 404
     assert client.get("/market/NOBODY/book").status_code == 404
+
+
+def test_yearly_default_rate_spreads_the_term_result_over_the_years():
+    assert market.yearly_default_rate(1.0, 5) == 0
+    assert market.yearly_default_rate(0.81, 2) == pytest.approx(0.1)  # 0.9 x 0.9 = 0.81
+    assert market.yearly_default_rate(0.0, 3) == 1
+
+
+def test_repayment_check_needs_finances_and_reports_what_is_missing(client):
+    loan = {"loan_amount": 100_000, "years": 4}
+    empty = client.post("/market/NGO-1/repayment", json=loan).json()
+    assert empty["status"] == "insufficient_financial_data" and empty["yearly_default_rate"] is None
+    assert len(empty["missing_information"]) == 3
+
+    strong = {"annual_income": 2_000_000, "operating_costs": 1_200_000, "available_cash": 500_000,
+              "existing_debt_service": 0}  # fmt: skip
+    safe = client.post("/market/NGO-1/repayment", json=loan | strong).json()
+    assert safe["status"] == "assessed" and safe["dscr_min"] > 5 and safe["repaid_share"] > 0.95
+
+    stretched = client.post(
+        "/market/NGO-1/repayment", json={"loan_amount": 3_000_000, "years": 4} | strong
+    ).json()
+    assert stretched["repaid_share"] < safe["repaid_share"]
+    assert stretched["yearly_default_rate"] > safe["yearly_default_rate"]
+    assert stretched["rate_at_that_risk_pct"] > safe["rate_at_that_risk_pct"]
+    assert stretched["max_affordable_loan"] < 3_000_000
+
+    assert client.post("/market/NOBODY/repayment", json=loan).status_code == 404
+    assert client.post("/market/NGO-1/repayment", json={"loan_amount": -5, "years": 4}).status_code == 422
