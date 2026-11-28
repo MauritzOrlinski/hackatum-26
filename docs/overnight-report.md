@@ -50,7 +50,8 @@ Also loaded:
 - **14,842 organisations**, 5,110 of them typed as NGO by their reporters.
 - **District indicators, yearly, all 705 districts:** forest loss (2001–2025) and year-2000
   forest area, night lights (2014–2025), NDVI and rainfall (2001–2025), population (2000–2020),
-  and modelled malaria prevalence, incidence and net use (2000–2025).
+  modelled malaria prevalence, incidence and net use (2000–2025), and Meta's Relative Wealth
+  Index (one snapshot, 701 districts).
 - **4,461 independent observations:** 3,541 measured malaria survey points and 920 DHS regional
   estimates of net ownership and malaria in children.
 - **Site-level outcomes:** yearly forest loss and tree cover for 28 forest projects and a ring
@@ -164,8 +165,8 @@ Not used tonight. I list these from memory and did not check each one's current 
 | energydata.info downloads | Kenya mini-grids and off-grid service areas, an older Tanzania list | No account, but a browser check blocks scripts; manual download works |
 | Uganda and Rwanda energy ministry map services | Official mini-grid and generator layers | Token from the agency |
 
-Open and not collected for lack of time: Meta's Relative Wealth Index, and the per-district
-breakdown tabs of AMF's large campaigns.
+Open and not collected for lack of time: the per-district breakdown tabs of AMF's large
+campaigns, which would place Uganda's national net campaigns in districts.
 
 ## Suggested next steps
 
@@ -189,6 +190,7 @@ uv run pipeline load-iati
 uv run pipeline load-forest
 uv run pipeline load-malaria
 uv run pipeline load-energy
+uv run pipeline load-wealth
 uv run pipeline compute-regions --indicator all
 uv run pipeline compute --indicator forest_loss_pct --aoi sector:forest
 uv run pipeline compute --indicator dw_trees --aoi sector:forest

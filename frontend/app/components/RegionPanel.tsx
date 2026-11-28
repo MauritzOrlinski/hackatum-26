@@ -153,6 +153,12 @@ export function RegionPanel({ lon, lat, onClose }: Props) {
               * Modelled estimates (Malaria Atlas Project) that use net coverage
               as an input. Population ends in 2020.
             </p>
+            {valueIn("rwi", 2021) !== null && (
+              <p className="mt-2 text-xs text-gray-600">
+                Relative wealth index: <strong>{valueIn("rwi", 2021)!.toFixed(2)}</strong> (0 is the
+                country average; a single snapshot from Meta, not comparable between countries).
+              </p>
+            )}
           </section>
 
           <section>

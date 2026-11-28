@@ -144,6 +144,16 @@ def load_energy(
     typer.echo(f"created sites and control rings for {n} sites that started in 2015 or later")
 
 
+@app.command("load-wealth")
+def load_wealth(
+    refresh: bool = typer.Option(False, help="Download again instead of using the cached copy"),
+) -> None:
+    """Load Meta's Relative Wealth Index as a district indicator (context, single snapshot)."""
+    from waterpoint.pipeline import wealth
+
+    typer.echo(f"loaded the wealth index for {wealth.load_wealth(refresh, echo=typer.echo)} districts")
+
+
 @app.command()
 def compute(
     indicator: str = typer.Option(..., help=" | ".join(run.INDICATORS)),

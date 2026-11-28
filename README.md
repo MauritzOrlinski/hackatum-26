@@ -124,6 +124,7 @@ uv run pipeline load-iati         # aid activities: who works where, in which se
 uv run pipeline load-forest       # forest carbon projects, with boundaries where published
 uv run pipeline load-malaria      # AMF net distributions, malaria surveys, modelled maps per district
 uv run pipeline load-energy       # mini-grids and small power plants
+uv run pipeline load-wealth       # Meta's Relative Wealth Index per district (context)
 uv run pipeline compute-regions --indicator all                       # district indicators, ~1 h
 uv run pipeline compute --indicator forest_loss_pct --aoi sector:forest
 uv run pipeline compute --indicator dw_trees --aoi sector:forest
