@@ -141,7 +141,10 @@ Malaria is the weak one: net campaigns are reported nationally ("All 4 Regions, 
   periods of an indicator in one aggregation and retry when the service is busy.
 - Two loads running at once lost a database lock and one crashed; connections now wait up to two
   minutes for the lock.
-- One of the 12 Sentinel-2 AOIs for the six wells failed and still needs a rerun.
+- Tree cover for the ring around the Bale Mountains project (3,000 km², the largest) was still
+  computing when this report was written; every other forest site and ring is complete.
+- One of the 12 Sentinel-2 AOIs for the six wells failed on a network error during the night; a
+  rerun completed it, so all six wells now have every indicator.
 
 ## First descriptive look (not an impact estimate)
 
@@ -165,8 +168,10 @@ Not used tonight. I list these from memory and did not check each one's current 
 | energydata.info downloads | Kenya mini-grids and off-grid service areas, an older Tanzania list | No account, but a browser check blocks scripts; manual download works |
 | Uganda and Rwanda energy ministry map services | Official mini-grid and generator layers | Token from the agency |
 
-Open and not collected for lack of time: the per-district breakdown tabs of AMF's large
-campaigns, which would place Uganda's national net campaigns in districts.
+Open but not obtained: the district lists of AMF's large campaigns. A campaign page says, for
+example, "53 districts (of 111)" but loads the list with a script after the page opens, so a
+plain download does not contain it. It would need a browser-driven fetch, or asking AMF for the
+data, and would place Uganda's national net campaigns in districts.
 
 ## Suggested next steps
 
