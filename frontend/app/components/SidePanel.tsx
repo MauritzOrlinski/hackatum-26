@@ -1,10 +1,104 @@
 import { useEffect, useState } from "react";
 
 import { SeriesChart } from "~/components/SeriesChart";
-import { fetchTimeseries, type Timeseries } from "~/lib/api";
+import { WATER_STATUS } from "~/components/waterPointLayer";
+import {
+  fetchTimeseries,
+  fetchWaterPoint,
+  type Indicator,
+  type Timeseries,
+  type WaterPointDetail,
+} from "~/lib/api";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const monthYear = (iso: string) => `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
+
+type Period = "season" | "year" | "month";
+
+const PERIOD_LABEL: Record<Period, (start: string, end: string) => string> = {
+  season: (s, e) => `Dry season ${monthYear(s)} – ${monthYear(e)}`,
+  year: (s) => s.slice(0, 4),
+  month: (s) => monthYear(s),
+};
+
+const GROUPS = ["Vegetation", "Settlement", "Context"] as const;
+
+interface ChartSpec {
+  indicator: Indicator;
+  group: (typeof GROUPS)[number];
+  title: string;
+  note: string;
+  unit: string;
+  decimals: number;
+  period: Period;
+}
+
+/** One chart per indicator, in display order. Each has its own y-axis. */
+const CHARTS: ChartSpec[] = [
+  {
+    indicator: "ndvi_dry",
+    group: "Vegetation",
+    title: "Dry-season NDVI, Sentinel-2",
+    note: "Median NDVI per dry season at 10 m. Higher means greener. Slow to compute.",
+    unit: "",
+    decimals: 2,
+    period: "season",
+  },
+  {
+    indicator: "ndvi_dry_modis",
+    group: "Vegetation",
+    title: "Dry-season NDVI, MODIS",
+    note: "Same idea at 250 m: coarser, but cheap and with a longer history.",
+    unit: "",
+    decimals: 2,
+    period: "season",
+  },
+  {
+    indicator: "dw_crops_dry",
+    group: "Vegetation",
+    title: "Cropland share in the dry season",
+    note: "Mean probability that a pixel is cropland (Dynamic World, 10 m).",
+    unit: "",
+    decimals: 3,
+    period: "season",
+  },
+  {
+    indicator: "buildings",
+    group: "Settlement",
+    title: "Building density",
+    note: "Buildings per km² per year (Open Buildings Temporal). Data ends 2023.",
+    unit: "per km²",
+    decimals: 0,
+    period: "year",
+  },
+  {
+    indicator: "dw_built",
+    group: "Settlement",
+    title: "Built-up share",
+    note: "Mean probability that a pixel is built-up, per year (Dynamic World, 10 m).",
+    unit: "",
+    decimals: 3,
+    period: "year",
+  },
+  {
+    indicator: "ntl",
+    group: "Settlement",
+    title: "Night lights",
+    note: "Mean radiance per month (nW/cm²/sr), VIIRS, about 500 m.",
+    unit: "nW/cm²/sr",
+    decimals: 2,
+    period: "month",
+  },
+  {
+    indicator: "rain",
+    group: "Context",
+    title: "Rainfall",
+    note: "Total per year in mm (CHIRPS, 5.5 km). A wet year greens site and control alike.",
+    unit: "mm",
+    decimals: 0,
+    period: "year",
+  },
+];
 
 interface Props {
   pointId: string;
@@ -14,7 +108,7 @@ interface Props {
 type State =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; ndvi: Timeseries; ntl: Timeseries };
+  | { status: "ready"; series: Timeseries[]; waterPoint: WaterPointDetail | null };
 
 export function SidePanel({ pointId, onClose }: Props) {
   const [state, setState] = useState<State>({ status: "loading" });
@@ -22,25 +116,36 @@ export function SidePanel({ pointId, onClose }: Props) {
   useEffect(() => {
     let cancelled = false;
     setState({ status: "loading" });
-    Promise.all([fetchTimeseries(pointId, "ndvi_dry"), fetchTimeseries(pointId, "ntl")])
-      .then(([ndvi, ntl]) => !cancelled && setState({ status: "ready", ndvi, ntl }))
+    Promise.all([
+      Promise.all(CHARTS.map((c) => fetchTimeseries(pointId, c.indicator))),
+      fetchWaterPoint(pointId).catch(() => null), // only real WPDx points have a record
+    ])
+      .then(
+        ([series, waterPoint]) => !cancelled && setState({ status: "ready", series, waterPoint }),
+      )
       .catch((e: Error) => !cancelled && setState({ status: "error", message: e.message }));
     return () => {
       cancelled = true;
     };
   }, [pointId]);
 
+  const info = state.status === "ready" ? state.series[0] : null;
+
   return (
     <aside className="absolute inset-y-0 right-0 z-10 flex w-full max-w-md flex-col overflow-y-auto border-l border-gray-200 bg-white shadow-xl">
       <header className="flex items-start justify-between gap-4 border-b border-gray-200 p-4">
         <div>
           <h1 className="text-lg font-semibold">
-            {state.status === "ready" ? state.ndvi.name : pointId}
+            {info ? info.name : pointId}
           </h1>
           <p className="text-sm text-gray-600">
             {pointId}
-            {state.status === "ready" && state.ndvi.install_date
-              ? ` · installed ${state.ndvi.install_date}`
+            {info?.install_date
+              ? ` · installed ${
+                  info.install_date_precision === "year"
+                    ? info.install_date.slice(0, 4)
+                    : info.install_date
+                }`
               : ""}
           </p>
         </div>
@@ -58,39 +163,57 @@ export function SidePanel({ pointId, onClose }: Props) {
       {state.status === "error" && <p className="p-4 text-sm text-red-700">{state.message}</p>}
       {state.status === "ready" && (
         <div className="space-y-6 p-4">
-          <section>
-            <h2 className="font-medium">Dry-season vegetation (NDVI)</h2>
-            <p className="mb-2 text-xs text-gray-600">
-              Median NDVI per dry season, Sentinel-2, 10 m. Higher means greener.
-            </p>
-            <SeriesChart
-              data={state.ndvi}
-              unit=""
-              decimals={2}
-              showDots
-              periodLabel={(s, e) => `Dry season ${monthYear(s)} – ${monthYear(e)}`}
-              emptyHint="No NDVI values yet. Run: uv run pipeline compute --indicator ndvi_dry --aoi all"
-            />
-          </section>
-          <section>
-            <h2 className="font-medium">Night lights</h2>
-            <p className="mb-2 text-xs text-gray-600">
-              Mean radiance per month (nW/cm²/sr), VIIRS, about 500 m.
-            </p>
-            <SeriesChart
-              data={state.ntl}
-              unit="nW/cm²/sr"
-              decimals={2}
-              showDots={false}
-              periodLabel={(s) => monthYear(s)}
-              emptyHint="No night-light values yet. Run: uv run pipeline compute --indicator ntl --aoi all"
-            />
-          </section>
+          {state.waterPoint && <WaterPointSummary wp={state.waterPoint} />}
+          {GROUPS.map((group) => (
+            <div key={group} className="space-y-5">
+              <h2 className="border-b border-gray-200 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                {group}
+              </h2>
+              {CHARTS.map((chart, i) =>
+                chart.group !== group ? null : (
+                  <section key={chart.indicator}>
+                    <h3 className="font-medium">{chart.title}</h3>
+                    <p className="mb-2 text-xs text-gray-600">{chart.note}</p>
+                    <SeriesChart
+                      data={state.series[i]}
+                      unit={chart.unit}
+                      decimals={chart.decimals}
+                      showDots={chart.period !== "month"}
+                      periodLabel={PERIOD_LABEL[chart.period]}
+                      emptyHint={`No values yet. Run: uv run pipeline compute --indicator ${chart.indicator} --aoi all`}
+                    />
+                  </section>
+                ),
+              )}
+            </div>
+          ))}
           <p className="text-xs text-gray-500">
             Raw indicator series only. No before/after statistics are computed in this phase.
           </p>
         </div>
       )}
     </aside>
+  );
+}
+
+/** What WPDx says about the point: the ground truth the charts are compared with. */
+function WaterPointSummary({ wp }: { wp: WaterPointDetail }) {
+  const status = WATER_STATUS.find((s) => s.id === wp.status_id);
+  return (
+    <section className="rounded border border-gray-200 p-3 text-sm">
+      <div className="flex items-center gap-2 font-medium">
+        <span
+          className="inline-block h-2.5 w-2.5 rounded-full"
+          style={{ backgroundColor: status?.color ?? "#8a8a8a" }}
+        />
+        {status?.label ?? "Status unknown"}
+        {wp.status_clean ? ` · ${wp.status_clean}` : ""}
+      </div>
+      <p className="mt-1 text-xs text-gray-600">
+        Visited {wp.report_date ?? "–"}, reported by {wp.source ?? "–"}
+        {wp.installer ? `, installed by ${wp.installer}` : ""}.{" "}
+        {wp.water_tech_clean ?? wp.water_source_clean ?? ""}
+      </p>
+    </section>
   );
 }

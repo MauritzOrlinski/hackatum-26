@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { AoiMap } from "~/components/AoiMap";
 import { SidePanel } from "~/components/SidePanel";
+import { HEAT_RAMP, WATER_STATUS } from "~/components/waterPointLayer";
 import { fetchAois } from "~/lib/api";
 import type { Route } from "./+types/home";
 
@@ -16,10 +17,18 @@ export async function clientLoader() {
 export default function Home({ loaderData }: Route.ComponentProps) {
   const { aois } = loaderData;
   const [selected, setSelected] = useState<string | null>(null);
+  const [showWaterPoints, setShowWaterPoints] = useState(true);
+  const [ngoOnly, setNgoOnly] = useState(false);
 
   return (
     <main className="relative h-screen w-screen overflow-hidden">
-      <AoiMap aois={aois} selectedPointId={selected} onSelect={setSelected} />
+      <AoiMap
+        aois={aois}
+        selectedPointId={selected}
+        showWaterPoints={showWaterPoints}
+        ngoOnly={ngoOnly}
+        onSelect={setSelected}
+      />
 
       <div className="absolute bottom-8 left-3 z-10 rounded bg-white/95 px-3 py-2 text-xs shadow">
         <div className="flex items-center gap-2">
@@ -30,11 +39,55 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           <span className="inline-block h-3 w-3 rounded-full border-2 border-dashed border-control" />
           Control ring (2–5 km)
         </div>
+        <label className="mt-2 flex items-center gap-2 border-t border-gray-200 pt-2 font-medium">
+          <input
+            type="checkbox"
+            checked={showWaterPoints}
+            onChange={(e) => setShowWaterPoints(e.target.checked)}
+          />
+          Water points (WPDx)
+        </label>
+        {showWaterPoints && (
+          <>
+            <label
+              className="mt-1 flex items-center gap-2"
+              title="Hides points built by government bodies, or reported by the Ministry with no named builder"
+            >
+              <input
+                type="checkbox"
+                checked={ngoOnly}
+                onChange={(e) => setNgoOnly(e.target.checked)}
+              />
+              NGO only (hide government points)
+            </label>
+            {WATER_STATUS.map((s) => (
+              <div key={s.id} className="mt-1 flex items-center gap-2">
+                <span
+                  className="inline-block h-2.5 w-2.5 rounded-full"
+                  style={{ backgroundColor: s.color }}
+                />
+                {s.label}
+              </div>
+            ))}
+            <div className="mt-2">
+              <div
+                className="h-2 w-full rounded"
+                style={{
+                  background: `linear-gradient(to right, ${HEAT_RAMP.map(([, c]) => c).join(", ")})`,
+                }}
+              />
+              <div className="mt-0.5 flex justify-between text-gray-600">
+                <span>fewer points</span>
+                <span>more points</span>
+              </div>
+            </div>
+          </>
+        )}
         {aois.features.length === 0 && (
           <p className="mt-2 text-gray-600">No AOIs yet. Run: uv run pipeline load-aois</p>
         )}
         {aois.features.length > 0 && !selected && (
-          <p className="mt-2 text-gray-600">Click a site to see its time series.</p>
+          <p className="mt-2 text-gray-600">Click a blue site for time series. Zoom in to see single water points.</p>
         )}
       </div>
 

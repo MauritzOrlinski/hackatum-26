@@ -1,9 +1,19 @@
 import type { FeatureCollection } from "geojson";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+// MapLibre 6 looks for its worker file next to its own module, which does not
+// exist once Vite has bundled the app. Let Vite build the worker and pass its URL.
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { useEffect, useRef } from "react";
 
+import {
+  addWaterPointLayers,
+  setNgoOnly,
+  setWaterPointsVisible,
+} from "~/components/waterPointLayer";
 import type { AoiCollection } from "~/lib/api";
+
+maplibregl.setWorkerUrl(workerUrl);
 
 const BASEMAP = "https://tiles.openfreemap.org/styles/positron";
 const SITE_COLOR = "#257de0";
@@ -12,15 +22,21 @@ const CONTROL_COLOR = "#f47230";
 interface Props {
   aois: AoiCollection;
   selectedPointId: string | null;
+  showWaterPoints: boolean;
+  ngoOnly: boolean;
   onSelect: (pointId: string) => void;
 }
 
-/** Full-screen map: sites filled, control rings outlined, a dot per site at low zoom. */
-export function AoiMap({ aois, selectedPointId, onSelect }: Props) {
+/** Full-screen map: WPDx water points, plus per analysed point a filled site and an outlined control ring. */
+export function AoiMap({ aois, selectedPointId, showWaterPoints, ngoOnly, onSelect }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const showWaterPointsRef = useRef(showWaterPoints);
+  showWaterPointsRef.current = showWaterPoints;
+  const ngoOnlyRef = useRef(ngoOnly);
+  ngoOnlyRef.current = ngoOnly;
 
   useEffect(() => {
     if (!container.current) return;
@@ -47,6 +63,10 @@ export function AoiMap({ aois, selectedPointId, onSelect }: Props) {
     };
 
     map.on("load", () => {
+      addWaterPointLayers(map); // first, so the AOI layers draw on top
+      setWaterPointsVisible(map, showWaterPointsRef.current);
+      setNgoOnly(map, ngoOnlyRef.current);
+
       map.addSource("aois", { type: "geojson", data: aois });
       map.addSource("centres", { type: "geojson", data: centres });
 
@@ -118,6 +138,16 @@ export function AoiMap({ aois, selectedPointId, onSelect }: Props) {
       mapRef.current = null;
     };
   }, [aois]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map?.isStyleLoaded()) setWaterPointsVisible(map, showWaterPoints);
+  }, [showWaterPoints]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map?.isStyleLoaded()) setNgoOnly(map, ngoOnly);
+  }, [ngoOnly]);
 
   // Zoom to the selected point so its site and control ring fill the view.
   useEffect(() => {

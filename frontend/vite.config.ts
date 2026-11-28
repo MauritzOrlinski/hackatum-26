@@ -10,6 +10,7 @@ export default defineConfig({
   // MapLibre 6 loads its worker as a separate module next to the main file;
   // Vite's dependency pre-bundling breaks that URL, so leave the package as is.
   optimizeDeps: { exclude: ["maplibre-gl"] },
+  worker: { format: "es" }, // MapLibre's worker is an ES module
   server: {
     // /api/* -> FastAPI (uv run uvicorn waterpoint.api.main:app)
     proxy: {

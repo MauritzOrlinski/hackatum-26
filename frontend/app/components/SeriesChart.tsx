@@ -14,7 +14,6 @@ import type { Timeseries } from "~/lib/api";
 
 const SITE_COLOR = "#257de0";
 const CONTROL_COLOR = "#f47230";
-const AXIS_START = Date.UTC(2019, 0, 1);
 
 interface Point {
   t: number; // middle of the period, ms
@@ -63,9 +62,18 @@ export function SeriesChart({ data, unit, decimals, showDots, periodLabel, empty
   }
 
   const end = Math.max(Date.now(), points[points.length - 1].t);
+  // The axis starts with the series (some reach back to 2012) but never after 2019,
+  // so charts of one point stay comparable.
+  const startYear = Math.min(2019, new Date(points[0].t).getUTCFullYear());
+  const axisStart = Date.UTC(startYear, 0, 1);
+  const step = new Date(end).getUTCFullYear() - startYear > 10 ? 2 : 1;
   const yearTicks: number[] = [];
-  for (let y = 2019; Date.UTC(y, 0, 1) <= end; y++) yearTicks.push(Date.UTC(y, 0, 1));
+  for (let y = startYear; Date.UTC(y, 0, 1) <= end; y += step) yearTicks.push(Date.UTC(y, 0, 1));
   const install = data.install_date ? ts(data.install_date) : null;
+  const installLabel =
+    data.install_date && data.install_date_precision === "year"
+      ? `Installed ${data.install_date.slice(0, 4)}`
+      : "Installed";
   const fmt = (v: number) => v.toFixed(decimals);
 
   return (
@@ -76,7 +84,7 @@ export function SeriesChart({ data, unit, decimals, showDots, periodLabel, empty
           dataKey="t"
           type="number"
           scale="time"
-          domain={[AXIS_START, end]}
+          domain={[axisStart, end]}
           ticks={yearTicks}
           tickFormatter={(t: number) => String(new Date(t).getUTCFullYear())}
           tick={{ fontSize: 11, fill: "#6b6b6b" }}
@@ -105,7 +113,7 @@ export function SeriesChart({ data, unit, decimals, showDots, periodLabel, empty
             x={install}
             stroke="#1a1a1a"
             strokeDasharray="4 3"
-            label={{ value: "Installed", position: "top", fontSize: 11, fill: "#1a1a1a" }}
+            label={{ value: installLabel, position: "top", fontSize: 11, fill: "#1a1a1a" }}
           />
         )}
         <Line

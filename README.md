@@ -8,8 +8,10 @@ a **site** (1 km disc) and a **control** (2–5 km ring) around each point:
 |---|---|---|
 | `ndvi_dry` – dry-season vegetation | Sentinel-2 L2A, 10 m, via Element 84 Earth Search (no login) | one value per dry season |
 | `ntl` – night lights | VIIRS DNB monthly composites via Google Earth Engine | one value per month |
+| five cheaper ones | MODIS, Dynamic World, Open Buildings, CHIRPS via Earth Engine | per season or year, see below |
 
-Not in this phase: WPDx ingestion, functional/non-functional validation,
+WPDx water points for Uganda are loaded into the database but not yet analysed.
+Not yet built: functional/non-functional validation,
 difference-in-differences statistics, NGO aggregation, building growth.
 
 ```
@@ -66,6 +68,48 @@ Seed points live in `data/seed_aois.geojson`. Properties per point: `id`,
 `[12, 1, 2]`; the Isingiro point uses `[6, 7, 8]`). Any other property is kept
 in `aoi.meta`.
 
+## Water points (WPDx)
+
+```sh
+cd backend
+uv run pipeline load-wpdx --country Uganda   # ~1 min first time, then cached; --refresh to re-download
+uv run pipeline load-wpdx --country all      # all 19 countries, 440k points, ~6 min
+```
+
+Loads every water point of the country from WPdx+ (dataset `eqje-vguj` on
+<https://data.waterpointdata.org>, no login) into the `water_point` table:
+location, install year, installer, reporting organisation, report date and
+functional status. The app shows them as a clustered map layer with a details
+popup.
+
+To analyse real water points, turn them into site and control AOIs and compute:
+
+```sh
+uv run pipeline add-water-points 6GHJM2XH+PWG 6GHJW385+FM8   # WPDx ids
+uv run pipeline compute --indicator ntl --aoi all
+uv run pipeline compute --indicator ndvi_dry --aoi all
+uv run pipeline remove-points ug-otuke-01                     # drop a point and its values
+```
+
+WPDx only records the install *year*, so the install marker in the charts sits
+at 1 July of that year. The database currently holds six wells reported by The
+Water Trust in Kiryandongo and Masindi (installed 2020-21, visited early 2022):
+three without water and three functional ones matched by district and install
+year. The five hand-made points in `data/seed_aois.geojson` are no longer
+loaded; `load-aois` still works for testing.
+
+The map's "NGO only" toggle hides points classified as governmental. WPDx has
+no such field; the rule (`ORG_TYPE_SQL` in `pipeline/wpdx.py`) uses a government
+installer where one is named and otherwise treats points reported by a
+government body as governmental. Across all 19 countries that gives 270,474
+government and 169,796 non-governmental points (NGOs, UN agencies, researchers,
+companies). For most points it is a guess from who reported the record.
+
+Caveats in the data: `installer` is filled for only ~4 % of Ugandan rows
+(`source`, the reporting organisation, is always filled); `status_id` and
+`status_clean` can disagree; a few install years are impossible (e.g. 2040)
+and are stored as reported.
+
 ## Run the app
 
 ```sh
@@ -80,6 +124,8 @@ The Vite dev server proxies `/api/*` to the backend.
 | `GET /health` | status and row counts |
 | `GET /aois` | GeoJSON FeatureCollection of all site and control geometries |
 | `GET /aois/{id}/timeseries?indicator=ndvi_dry\|ntl` | site and control series plus `install_date`; `id` may be a point, site or control id |
+| `GET /water-points` | all WPDx points as slim GeoJSON (id, `status_id`, `install_year`), gzip-compressed |
+| `GET /water-points/{wpdx_id}` | details of one water point (URL-encode the `+` in the id) |
 
 Tests: `cd backend && uv run pytest` (network is mocked).
 
@@ -116,7 +162,26 @@ composite of `NOAA/VIIRS/DNB/MONTHLY_V1/VCMSLCFG`, computed server-side by
 Earth Engine. `quality` is the mean `cf_cvg`, the number of cloud-free
 observations behind the composite. The collection lags about two months.
 
-Both sit behind one interface, `fetch_timeseries(aoi_geometry, start, end) -> rows`
+**Cheap Earth Engine indicators** (`providers/gee.py`). Five more indicators are
+computed entirely inside Earth Engine, a few seconds per AOI with nothing
+downloaded. They need the same credentials as night lights.
+
+| Indicator | Source | Value |
+|---|---|---|
+| `ndvi_dry_modis` | MODIS MOD13Q1, 250 m, from 2012 | median dry-season NDVI |
+| `dw_crops_dry` | Dynamic World, 10 m, from 2016 | mean cropland probability in the dry season |
+| `dw_built` | Dynamic World, 10 m, from 2016 | mean built-up probability per year |
+| `buildings` | Open Buildings Temporal, 2016-2023 | buildings per km2 per year |
+| `rain` | CHIRPS v3, 5.5 km, from 2012 | rainfall per year in mm (context, not an outcome) |
+
+```sh
+for i in ndvi_dry_modis dw_crops_dry dw_built rain; do
+  uv run pipeline compute --indicator $i --aoi all --workers 4
+done
+uv run pipeline compute --indicator buildings --aoi all   # heavy: Earth Engine rejects parallel runs
+```
+
+All indicators sit behind one interface, `fetch_timeseries(aoi_geometry, start, end) -> rows`
 (`providers/base.py`), so a source can be swapped without touching the pipeline.
 
 ## Data model (DuckDB, `data/app.duckdb`)
@@ -127,9 +192,11 @@ Both sit behind one interface, `fetch_timeseries(aoi_geometry, start, end) -> ro
   primary key `(aoi_id, indicator, period_start)`.
 - `pipeline_run(id, started_at, finished_at, params, status, log)`.
 
-For the WPDx phase, a `water_point` table keyed by the same id as
-`aoi.parent_point_id` slots in without changing these tables, and new
-indicators are just new `indicator` values.
+- `water_point(wpdx_id, lat, lon, install_year, installer, source, report_date, status_id, status_clean, ..., geom)`:
+  one row per WPDx point. When a water point is analysed, its AOIs will use
+  `wpdx_id` as `aoi.parent_point_id`.
+
+New indicators are just new `indicator` values.
 
 ## Things to know
 

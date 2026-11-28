@@ -43,6 +43,37 @@ CREATE TABLE IF NOT EXISTS indicator_value (
     PRIMARY KEY (aoi_id, indicator, period_start)
 );
 
+-- Water points from WPDx (see pipeline/wpdx.py). When a water point is analysed,
+-- its AOIs use `wpdx_id` as `aoi.parent_point_id`.
+CREATE TABLE IF NOT EXISTS water_point (
+    wpdx_id               TEXT PRIMARY KEY,
+    lat                   DOUBLE NOT NULL,
+    lon                   DOUBLE NOT NULL,
+    country               TEXT,
+    adm1                  TEXT,
+    adm2                  TEXT,
+    adm3                  TEXT,
+    install_year          INTEGER,           -- as reported; contains a few impossible years
+    installer             TEXT,              -- who built it; filled for few rows
+    source                TEXT,              -- who reported the record
+    report_date           DATE,              -- date of the status observation
+    status_id             TEXT,              -- water available on the visit: Yes | No | Unknown
+    status_clean          TEXT,              -- categorised condition, can disagree with status_id
+    water_source_category TEXT,
+    water_source_clean    TEXT,
+    water_tech_category   TEXT,
+    water_tech_clean      TEXT,
+    management_clean      TEXT,
+    rehab_year            INTEGER,
+    rehabilitator         TEXT,
+    is_urban              BOOLEAN,
+    local_population      DOUBLE,            -- people within 1 km
+    distance_to_town_m    DOUBLE,
+    geom                  GEOMETRY NOT NULL, -- EPSG:4326 point
+    dataset               TEXT NOT NULL,
+    loaded_at             TIMESTAMP NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS pipeline_run (
     id          TEXT PRIMARY KEY,
     started_at  TIMESTAMP NOT NULL,

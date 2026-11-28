@@ -15,7 +15,8 @@ from waterpoint.db import core as db
 from waterpoint.pipeline.geometry import site_and_control
 from waterpoint.providers.base import Provider
 
-INDICATORS = ("ndvi_dry", "ntl")
+# The last five are computed inside Earth Engine (providers/gee.py): cheap, seconds per AOI.
+INDICATORS = ("ndvi_dry", "ntl", "ndvi_dry_modis", "dw_crops_dry", "dw_built", "buildings", "rain")
 
 
 def load_aois(path: Path | None = None) -> int:
@@ -48,6 +49,58 @@ def load_aois(path: Path | None = None) -> int:
     return len(features)
 
 
+def add_water_points(wpdx_ids: list[str]) -> int:
+    """Create site and control AOIs for WPDx water points. Idempotent.
+
+    WPDx only knows the install *year*, so `install_date` is set to 1 July of
+    that year and `meta.install_date_precision` says "year".
+    """
+    db.init_db()
+    with db.connect() as con:
+        for wpdx_id in wpdx_ids:
+            row = con.execute(
+                """SELECT lat, lon, install_year, installer, source, adm2, adm3
+                   FROM water_point WHERE wpdx_id = ?""",
+                [wpdx_id],
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"no water point {wpdx_id!r}; run `pipeline load-wpdx` first")
+            lat, lon, install_year, installer, source, adm2, adm3 = row
+            place = ", ".join(x for x in (adm3, adm2) if x) or wpdx_id
+            meta = {"lon": lon, "lat": lat, "wpdx": True, "install_date_precision": "year"}
+            site, control = site_and_control(
+                lon, lat, config.SITE_RADIUS_M, config.CONTROL_INNER_M, config.CONTROL_OUTER_M
+            )
+            for kind, geom in (("site", site), ("control", control)):
+                db.upsert_aoi(
+                    con,
+                    id=f"{wpdx_id}-{kind}",
+                    name=f"{place} ({installer or source})",
+                    kind=kind,
+                    parent_point_id=wpdx_id,
+                    geom_wkt=geom.wkt,
+                    install_date=f"{install_year}-07-01" if install_year else None,
+                    meta=meta,
+                )
+    return len(wpdx_ids)
+
+
+def remove_points(point_ids: list[str]) -> int:
+    """Delete the AOIs of these points and their indicator values. Caches are kept."""
+    removed = 0
+    with db.connect() as con:
+        for point_id in point_ids:
+            con.execute(
+                "DELETE FROM indicator_value WHERE aoi_id IN (SELECT id FROM aoi WHERE parent_point_id = ?)",
+                [point_id],
+            )
+            deleted = con.execute(
+                "DELETE FROM aoi WHERE parent_point_id = ? RETURNING id", [point_id]
+            ).fetchall()
+            removed += len(deleted)
+    return removed
+
+
 def make_provider(indicator: str, aoi: dict) -> Provider:
     if indicator == "ndvi_dry":
         from waterpoint.providers.sentinel2 import Sentinel2DrySeasonNdvi
@@ -58,6 +111,11 @@ def make_provider(indicator: str, aoi: dict) -> Provider:
         from waterpoint.providers.viirs import ViirsMonthlyNtl
 
         return ViirsMonthlyNtl(config.CACHE_DIR)
+    if indicator in INDICATORS:
+        from waterpoint.providers.gee import GEE_INDICATORS
+
+        months = aoi["meta"].get("dry_season_months") or config.DEFAULT_DRY_SEASON_MONTHS
+        return GEE_INDICATORS[indicator](config.CACHE_DIR, months)
     raise ValueError(f"unknown indicator {indicator!r}; expected one of {INDICATORS}")
 
 
@@ -95,7 +153,9 @@ def compute(
     def fetch(aoi: dict):
         t0 = time.monotonic()
         provider = make_provider(indicator, aoi)
-        rows = provider.fetch_timeseries(shape(aoi["geometry"]), config.START_DATE, today)
+        # An indicator may reach further back than the default 2019 start.
+        start = getattr(provider, "start", config.START_DATE)
+        rows = provider.fetch_timeseries(shape(aoi["geometry"]), start, today)
         return provider.source, rows, time.monotonic() - t0
 
     # AOIs can be fetched in parallel threads (each provider already reads its
