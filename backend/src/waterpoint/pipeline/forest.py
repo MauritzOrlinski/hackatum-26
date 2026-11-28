@@ -31,6 +31,7 @@ from datetime import datetime
 from pathlib import Path
 
 from waterpoint import config
+from waterpoint.countries import iso3_of
 from waterpoint.db import core as db
 from waterpoint.pipeline.iati import org_id
 
@@ -38,7 +39,6 @@ KARNIK_INDEX = "https://zenodo.org/api/records/11459391/files/carbon_projects_da
 KARNIK_AFRICA = "https://zenodo.org/api/records/11459391/files/africa.gpkg/content"
 BERKELEY = "https://gspp.berkeley.edu/assets/uploads/page/Voluntary-Registry-Offsets-Database--v2026-08.xlsx"
 
-COUNTRY_ISO3 = {"Uganda": "UGA", "Kenya": "KEN", "Tanzania": "TZA", "Rwanda": "RWA", "Ethiopia": "ETH"}
 PROJECT_TYPES = {
     "ARR": "afforestation / reforestation",
     "AD": "avoided deforestation",
@@ -66,10 +66,9 @@ def parse_start(text: str | None):
 
 
 def load_forest_projects(refresh: bool = False, echo=print) -> int:
-    """Load forest carbon projects of the five countries as interventions. Idempotent."""
+    """Load forest carbon projects of the African countries as interventions. Idempotent."""
     gpkg = _cached(KARNIK_AFRICA, "karnik_africa.gpkg", refresh)
     xlsx = _cached(BERKELEY, "berkeley_vrod.xlsx", refresh)
-    countries = list(COUNTRY_ISO3)
     db.init_db()
     with db.connect() as con:
         con.execute("INSTALL excel; LOAD excel;")
@@ -78,16 +77,18 @@ def load_forest_projects(refresh: bool = False, echo=print) -> int:
                        "Project Developer Name", "Project Start Date", "Project End Date",
                        ST_AsText(ST_MakeValid(ST_SimplifyPreserveTopology(ST_Force2D(geom), {SIMPLIFY_DEGREES}))),
                        ST_NumGeometries(geom), ST_X(ST_Centroid(geom)), ST_Y(ST_Centroid(geom))
-                FROM ST_Read(?) WHERE list_contains(?, "Country")""",
-            [str(gpkg), countries],
+                FROM ST_Read(?)""",
+            [str(gpkg)],
         ).fetchall()
+        boundaries = [b for b in boundaries if iso3_of(b[2])]
         listed = con.execute(
             """SELECT "Project ID", "Project Name", "Country", "Type", "Voluntary Registry", "Project Developer",
                       "Voluntary Status", "First Year of Project (Vintage)"
                FROM read_xlsx(?, sheet = 'PROJECTS', range = 'A4:CZ13000', header = true, all_varchar = true)
-               WHERE list_contains(?, "Country") AND "Scope" = 'Forestry & Land Use'""",
-            [str(xlsx), countries],
+               WHERE "Scope" = 'Forestry & Land Use'""",
+            [str(xlsx)],
         ).fetchall()
+        listed = [row for row in listed if iso3_of(row[2])]
 
         con.execute("DELETE FROM intervention_area WHERE intervention_id LIKE 'forest:%'")
         con.execute("DELETE FROM intervention WHERE source IN ('karnik2024', 'berkeley-vrod')")
@@ -125,7 +126,7 @@ def load_forest_projects(refresh: bool = False, echo=print) -> int:
                           (SELECT r.id FROM region r WHERE r.country = ? AND r.level = 2
                               AND ST_Contains(r.geom, ST_Point(?, ?)) LIMIT 1),
                           ?, ?, NULL, ?""",
-                [iid, pid, name, oid, COUNTRY_ISO3[country], lat, lon, COUNTRY_ISO3[country], lon, lat,
+                [iid, pid, name, oid, iso3_of(country), lat, lon, iso3_of(country), lon, lat,
                  parse_start(start), parse_start(end), json.dumps(meta)],
             )  # fmt: skip
             con.execute(
@@ -149,7 +150,7 @@ def load_forest_projects(refresh: bool = False, echo=print) -> int:
             con.execute(
                 """INSERT INTO intervention VALUES (?, 'forest', 'berkeley-vrod', ?, ?, ?, 'developer', ?, NULL, NULL,
                                                     NULL, 'country', NULL, ?, NULL, NULL, ?)""",
-                [f"forest:{pid}", pid, name, oid, COUNTRY_ISO3[country],
+                [f"forest:{pid}", pid, name, oid, iso3_of(country),
                  f"{year}-01-01" if year else None,
                  json.dumps({"registry": registry, "project_type": ptype, "status": status})],
             )  # fmt: skip

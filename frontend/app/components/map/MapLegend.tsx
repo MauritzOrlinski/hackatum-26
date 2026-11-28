@@ -1,0 +1,229 @@
+import { useState } from "react";
+
+import { Switch } from "~/components/ui/Field";
+import { ChevronDownIcon } from "~/components/ui/icons";
+
+import { FINANCIAL_COLOR } from "./financialLayer";
+import { type HeatLayer, type OutcomeMode, heatColor } from "./heatLayers";
+import { WATER_STATUS } from "./waterPointLayer";
+
+/** The orange layer in its three modes: tab label, title, and the ends of its scale. */
+const OUTCOME: Record<
+  OutcomeMode,
+  { tab: string; title: string; ends: [string, string] }
+> = {
+  change: {
+    tab: "Change",
+    title: "Improvement since 2016–20",
+    ends: ["median", "most improved"],
+  },
+  state: {
+    tab: "Lights",
+    title: "Night lights today",
+    ends: ["median", "brightest"],
+  },
+  wealth: {
+    tab: "Wealth",
+    title: "Wealth within the country",
+    ends: ["median", "wealthiest"],
+  },
+};
+const MODES: OutcomeMode[] = ["change", "state", "wealth"];
+
+interface Props {
+  showActivity: boolean;
+  onShowActivity: (show: boolean) => void;
+  showOutcome: boolean;
+  onShowOutcome: (show: boolean) => void;
+  outcomeMode: OutcomeMode;
+  onOutcomeMode: (mode: OutcomeMode) => void;
+  showFinancial: boolean;
+  onShowFinancial: (show: boolean) => void;
+  showWaterPoints: boolean;
+  onShowWaterPoints: (show: boolean) => void;
+  ngoOnly: boolean;
+  onNgoOnly: (only: boolean) => void;
+  /** Single sites and water points are visible; show their key. */
+  zoomedIn: boolean;
+}
+
+/** Floating card at the top right: the layer switches and what the colours mean. */
+export function MapLegend({
+  showActivity,
+  onShowActivity,
+  showOutcome,
+  onShowOutcome,
+  outcomeMode,
+  onOutcomeMode,
+  showFinancial,
+  onShowFinancial,
+  showWaterPoints,
+  onShowWaterPoints,
+  ngoOnly,
+  onNgoOnly,
+  zoomedIn,
+}: Props) {
+  const [open, setOpen] = useState(true);
+  return (
+    <div className="theme-dark absolute right-3 top-3 z-10 w-60 rounded-2xl border border-line bg-surface/95 text-xs shadow-float backdrop-blur">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between px-4 py-3 font-medium"
+      >
+        Layers
+        <span className={`text-muted ${open ? "rotate-180" : ""}`}>
+          <ChevronDownIcon />
+        </span>
+      </button>
+
+      {open && (
+        <div className="space-y-3.5 px-4 pb-4">
+          <HeatLayerRow
+            layer="activity"
+            title="NGO activity"
+            ends={["less", "more"]}
+            checked={showActivity}
+            onChange={onShowActivity}
+          />
+          <div>
+            <HeatLayerRow
+              layer="outcome"
+              title={OUTCOME[outcomeMode].title}
+              ends={OUTCOME[outcomeMode].ends}
+              checked={showOutcome}
+              onChange={onShowOutcome}
+            />
+            {showOutcome && (
+              <div
+                role="group"
+                aria-label="What the orange layer shows"
+                className="mt-2 flex rounded-lg border border-line p-0.5"
+              >
+                {MODES.map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={outcomeMode === mode}
+                    onClick={() => onOutcomeMode(mode)}
+                    className={`flex-1 rounded-md py-1 font-medium transition-colors ${
+                      outcomeMode === mode
+                        ? "bg-ink text-surface"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    {OUTCOME[mode].tab}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {zoomedIn && (
+            <div className="space-y-2.5 border-t border-line pt-3.5">
+              <KeyRow swatch="h-3 w-3 rounded-full border-2 border-site bg-site/30">
+                Analysed site
+              </KeyRow>
+              <KeyRow swatch="h-3 w-3 rounded-full border-2 border-dashed border-control">
+                Comparison ring
+              </KeyRow>
+              <Switch checked={showFinancial} onChange={onShowFinancial}>
+                <span className="flex items-center gap-2 text-xs">
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: FINANCIAL_COLOR }}
+                  />
+                  Banks and money agents
+                </span>
+              </Switch>
+              <Switch checked={showWaterPoints} onChange={onShowWaterPoints}>
+                <span className="text-xs">Water points</span>
+              </Switch>
+              {showWaterPoints && (
+                <>
+                  <ul className="space-y-1 pl-0.5 text-muted">
+                    {WATER_STATUS.map((s) => (
+                      <li key={s.id} className="flex items-center gap-2">
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: s.color }}
+                        />
+                        {s.label}
+                      </li>
+                    ))}
+                  </ul>
+                  <Switch
+                    checked={ngoOnly}
+                    onChange={onNgoOnly}
+                    hint="Hides points built by government bodies, or reported by a ministry with no named builder"
+                  >
+                    <span className="text-xs">Hide government points</span>
+                  </Switch>
+                </>
+              )}
+            </div>
+          )}
+
+          <p className="border-t border-line pt-3 text-subtle">
+            Overlap is not proof of impact.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Switch for one heat map, with its colour scale underneath. */
+function HeatLayerRow({
+  layer,
+  title,
+  ends,
+  checked,
+  onChange,
+}: {
+  layer: HeatLayer;
+  title: string;
+  /** Labels under the left and right end of the scale. */
+  ends: [string, string];
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div>
+      <Switch checked={checked} onChange={onChange}>
+        <span className="text-xs font-medium">{title}</span>
+      </Switch>
+      {checked && (
+        <>
+          <div
+            className="mt-2 h-1.5 rounded-full"
+            style={{
+              background: `linear-gradient(to right, ${heatColor(layer, 0.1)}, ${heatColor(layer, 1)})`,
+            }}
+          />
+          <div className="mt-1 flex justify-between text-subtle">
+            <span>{ends[0]}</span>
+            <span>{ends[1]}</span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function KeyRow({
+  swatch,
+  children,
+}: {
+  /** Classes that draw the symbol. */
+  swatch: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <p className="flex items-center gap-2.5">
+      <span className={`shrink-0 ${swatch}`} />
+      {children}
+    </p>
+  );
+}

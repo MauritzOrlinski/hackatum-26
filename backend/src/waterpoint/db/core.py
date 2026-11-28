@@ -197,6 +197,28 @@ SELECT region_id, sector, organisation_id, n_activities, budget_usd, first_start
 FROM per_org
 WINDOW w AS (PARTITION BY region_id, sector);
 
+-- NGO activities for the map's activity layer, one row per activity and location
+-- (see pipeline/ngo_load.py). Kept apart from `intervention`: the same IATI activities
+-- are in there too, loaded from another access point for the organisation pages.
+CREATE TABLE IF NOT EXISTS ngo_activity (
+    activity_id        TEXT NOT NULL,
+    source             TEXT NOT NULL,   -- 'iati' | 'hdx_3w'
+    map_key            TEXT NOT NULL,   -- what counts as one activity on the map
+    organisation_id    TEXT,            -- same keys as organisation.id
+    org_name           TEXT,
+    org_type           TEXT,
+    sector             TEXT NOT NULL,   -- 'water' | 'forest' | 'energy' | 'other'
+    sector_code        TEXT,
+    country            TEXT,            -- ISO3
+    lat                DOUBLE NOT NULL,
+    lon                DOUBLE NOT NULL,
+    location_precision TEXT,            -- 'point' | 'ADM2' | 'ADM1'
+    start_date         DATE,
+    end_date           DATE,
+    budget_usd         DOUBLE,
+    title              TEXT
+);
+
 CREATE TABLE IF NOT EXISTS pipeline_run (
     id          TEXT PRIMARY KEY,
     started_at  TIMESTAMP NOT NULL,
@@ -278,15 +300,22 @@ def list_aois(con, selector: str = "all") -> list[dict]:
 # --- indicator_value -----------------------------------------------------------
 
 
-def upsert_indicator_values(
-    con, aoi_id: str, indicator: str, source: str, rows: list[IndicatorRow]
-) -> None:
+def upsert_indicator_values(con, aoi_id: str, indicator: str, source: str, rows: list[IndicatorRow]) -> None:
     now = _now()
     con.executemany(
         "INSERT OR REPLACE INTO indicator_value VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
-            [aoi_id, indicator, r.period_start, r.period_end, r.value, r.quality,
-             source, json.dumps(r.meta), now]
+            [
+                aoi_id,
+                indicator,
+                r.period_start,
+                r.period_end,
+                r.value,
+                r.quality,
+                source,
+                json.dumps(r.meta),
+                now,
+            ]
             for r in rows
         ],
     )

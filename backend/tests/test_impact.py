@@ -41,6 +41,21 @@ def test_window_change_uses_three_years_before_and_up_to_five_after():
     assert impact.window_change(series, 2025) is None  # one year after the start is not enough
 
 
+def test_peer_difference_compares_within_age_bands_and_leaves_out_bands_without_peers():
+    # young points: mine 10 of 10 work, the 20 others 10 of 20. Old points: nobody else has any.
+    mine = {0: (10, 10), 3: (4, 0)}
+    everyone = {0: (30, 20), 3: (4, 0)}
+    assert impact.peer_difference(mine, everyone) == (50.0, 10)
+    assert impact.peer_difference({0: (4, 4)}, everyone) is None  # too few points of its own
+
+
+def test_weighted_mean_interval_weights_districts_by_their_points():
+    value, low, high = impact.weighted_mean_interval([10, 10, 40], [45, 45, 10])
+    assert value == pytest.approx(13)
+    assert low < value < high
+    assert impact.weighted_mean_interval([10, 20], [1, 1]) == (15, None, None)
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
@@ -131,3 +146,79 @@ def test_water_points_are_counted_not_listed(client):
     assert values["Had water at the last visit"] == 50
     assert values["People the working points can serve, at most"] == 500  # 2,000 nearby, capped
     assert all(e["evidence"] == "reported" for e in body["estimates"])
+
+
+def test_heatmap_ranks_run_from_0_to_1_and_ties_share_the_lower_rank():
+    from waterpoint import heatmap
+
+    assert heatmap.ranks({"a": 1, "b": 2}) == {}  # too few to rank
+    assert heatmap.ranks({"a": 5, "b": 1, "c": 9}) == {"a": 0.5, "b": 0, "c": 1}
+    assert heatmap.ranks({"a": 0, "b": 0, "c": 0, "d": 4}) == {"a": 0, "b": 0, "c": 0, "d": 1}
+
+
+def test_heatmap_outcome_index_ranks_across_all_districts_with_better_always_higher():
+    from waterpoint import heatmap
+
+    outcomes = {
+        "forest": {"a": -0.5, "b": 0.0, "c": 0.4},  # change in loss: lower is better
+        "water": {"a": -5.0, "b": 0.0, "c": 5.0, "d": 10.0},  # change in share with water
+        "energy": {"a": 1.0},  # a single district cannot be ranked
+    }
+    index = heatmap.outcome_index(outcomes)
+    assert index == {"a": 0.5, "b": pytest.approx(5 / 12), "c": pytest.approx(1 / 3), "d": 1.0}
+
+
+def test_heatmap_activity_weight_gives_each_sector_diminishing_returns():
+    from waterpoint import heatmap
+
+    one_sector = heatmap.activity_weight({"water": 1000}, scale=20)
+    two_sectors = heatmap.activity_weight({"water": 500, "forest": 500}, scale=20)
+    assert 0 < one_sector < two_sectors < 1
+    assert heatmap.activity_weight({"water": 10**9}, scale=5) == 1.0
+
+
+def test_heatmap_window_change():
+    from waterpoint import heatmap
+
+    series = {y: 2.0 for y in range(2016, 2021)} | {y: 3.0 for y in range(2021, 2026)}
+    assert heatmap.window_change(series, relative=False) == pytest.approx(1.0)
+    assert heatmap.window_change(series, relative=True) == pytest.approx(50.0)
+    assert heatmap.window_change({2024: 1.0, 2017: 1.0}, relative=False) is None
+
+
+def test_night_lights_lose_their_yearly_background():
+    from waterpoint import heatmap
+
+    # ten dark districts carry only the floor, which jumps in 2017; one town is lit
+    series = {f"dark{i}": {2016: 0.0, 2017: 0.2} for i in range(10)} | {"town": {2016: 1.0, 2017: 1.5}}
+    clean = heatmap.remove_background(series)
+    assert clean["dark0"] == {2016: 0.0, 2017: 0.0}
+    assert clean["town"] == {2016: 1.0, 2017: pytest.approx(1.3)}
+
+
+def test_light_change_is_damped_and_zero_where_nothing_is_lit():
+    from waterpoint import heatmap
+
+    assert heatmap.light_change(0.01, 0.03) == 0.0  # below detection in both windows
+    assert heatmap.light_change(0.0, 0.25) == pytest.approx(1.0)  # 0.25 / (0 + 0.25)
+    assert heatmap.light_change(1.0, 1.5) == pytest.approx(0.4)  # 0.5 / 1.25
+    assert heatmap.light_change(1.0, 0.5) < 0
+
+
+def test_wealth_is_ranked_within_each_country(tmp_path, monkeypatch):
+    from waterpoint import heatmap
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "test.duckdb")
+    db.init_db()
+
+    with db.connect() as con:
+        for region_id, country, value in (("a", "UGA", -0.5), ("b", "UGA", 0.1), ("c", "UGA", 0.9),
+                                          ("x", "KEN", 5.0), ("y", "KEN", 6.0), ("z", "KEN", 7.0)):  # fmt: skip
+            con.execute("INSERT INTO region VALUES (?, ?, 2, ?, ST_GeomFromText('POINT(0 0)'), 'test')",
+                        [region_id, country, region_id])  # fmt: skip
+            con.execute("INSERT INTO region_indicator VALUES (?, 'rwi', DATE '2021-01-01', DATE '2021-12-31', ?, 'test', now())",
+                        [region_id, value])  # fmt: skip
+        wealth = heatmap.relative_wealth(con)
+    # Kenya's lowest value is far above Uganda's highest, yet both countries span 0 to 1
+    assert wealth == {"a": 0, "b": 0.5, "c": 1, "x": 0, "y": 0.5, "z": 1}

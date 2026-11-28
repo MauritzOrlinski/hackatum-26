@@ -8,13 +8,13 @@ to send to Earth Engine, accurate enough to say which district a point is in.
 import json
 import urllib.request
 
-from waterpoint import config
+from waterpoint import config, countries
 from waterpoint.db import core as db
 
 API = "https://www.geoboundaries.org/api/current/gbOpen/{iso3}/ADM{level}/"
 
 # The countries of the multi-sector work, ISO3 -> ISO2 (IATI uses ISO2).
-COUNTRIES = {"UGA": "UG", "KEN": "KE", "TZA": "TZ", "RWA": "RW", "ETH": "ET"}
+COUNTRIES = countries.ISO2
 
 
 def _get_json(url: str) -> dict:
@@ -41,7 +41,11 @@ def load_regions(countries: list[str] | None = None, refresh: bool = False, echo
     total = 0
     for iso3 in countries or list(COUNTRIES):
         for level in (1, 2):
-            meta, geojson = fetch_boundaries(iso3, level, refresh)
+            try:
+                meta, geojson = fetch_boundaries(iso3, level, refresh)
+            except (OSError, KeyError, ValueError) as e:  # not every country publishes both levels
+                echo(f"  {iso3} ADM{level}: not loaded ({type(e).__name__}: {e})")
+                continue
             source = f"geoboundaries/{meta['boundaryID']} ({meta['boundaryYearRepresented']})"
             rows = [
                 (

@@ -1,19 +1,22 @@
 """Organisation profiles: what an organisation does and what the data says about it.
 
-Three kinds of numbers, kept apart on purpose:
+Four kinds of numbers, kept apart on purpose:
 
   output    counted in a registry (water points, project area). Reported
             by the organisation or a third party; not an effect.
   site      for a site with a comparison ring: the site-minus-ring difference
             after the start, minus the same difference before it
             (difference in differences over calendar years).
+  peers     for water points: the share that had water at the last visit,
+            compared with other organisations' points in the same district
+            that were as old when visited.
   district  for districts where the organisation has located activities: the
             district's change around the organisation's first start there,
             minus the average change of all districts in the country over the
             same years. The organisation's part of it follows the sharing
             rule of the view `region_sector_org`.
 
-Every site and district estimate carries a verdict instead of a score:
+Every site, peer and district estimate carries a verdict instead of a score:
 "evidence found" (the 95 % interval lies on the beneficial side of zero),
 "no evidence" (the estimate itself is not on the beneficial side) or
 "inconclusive" (beneficial, but the interval includes zero, or too little data).
@@ -38,6 +41,8 @@ MIN_YEARS = 3  # calendar years needed before and after a start for a site estim
 MIN_UNITS = 3  # sites or districts needed for an interval across them
 PEOPLE_PER_POINT = 500  # Sphere standard: at most 500 people per hand pump
 MAX_PROJECTS = 200
+MIN_POINTS = 5  # water points an organisation and its peers each need in a district to be compared
+AGE_BANDS = (2, 5, 10, 20)  # upper ends, in years since installation at the visit; older is its own band
 MAX_SITES = 40
 
 # sector -> site indicators: (indicator, label, unit, factor, higher_is_better, months needed per year)
@@ -98,6 +103,41 @@ def verdict(effect: float, low: float | None, high: float | None, higher_is_bett
     if low is None or high is None:
         return INCONCLUSIVE
     return FOUND if min(low * sign, high * sign) > 0 else INCONCLUSIVE
+
+
+def weighted_mean_interval(
+    values: list[float], weights: list[float]
+) -> tuple[float, float | None, float | None]:
+    """Weighted mean with a 95 % interval from the variation between the values."""
+    total = sum(weights)
+    w = [x / total for x in weights]
+    m = sum(wi * v for wi, v in zip(w, values, strict=True))
+    n = len(values)
+    if n < MIN_UNITS:
+        return m, None, None
+    variance = n / (n - 1) * sum(wi**2 * (v - m) ** 2 for wi, v in zip(w, values, strict=True))
+    half = t95(n - 1) * math.sqrt(variance)
+    return m, m - half, m + half
+
+
+def peer_difference(mine: dict, everyone: dict) -> tuple[float, int] | None:
+    """One district: an organisation's working share minus what its peers' rates predict.
+
+    `mine` and `everyone` map an age band to (points, working points); `everyone`
+    includes the organisation's own. Bands without enough peers are left out.
+    Returns the difference in percentage points and the number of points compared.
+    """
+    points = working = expected = 0.0
+    for band, (n, ok) in mine.items():
+        peers_n = everyone[band][0] - n
+        if peers_n < MIN_POINTS:
+            continue
+        points += n
+        working += ok
+        expected += n * (everyone[band][1] - ok) / peers_n
+    if points < MIN_POINTS:
+        return None
+    return 100 * (working - expected) / points, int(points)
 
 
 def site_effect(site: dict[int, float], control: dict[int, float], start_year: int) -> dict | None:
@@ -333,6 +373,68 @@ def _output(sector, metric, value, unit, basis) -> dict:
             "low": None, "high": None, "evidence": REPORTED, "basis": basis}  # fmt: skip
 
 
+def _water_status_counts(con) -> tuple[dict, dict]:
+    """Water points with a known status and age, counted by district and age band.
+
+    Returns (per organisation, everyone): organisation id -> district -> band -> (points, working),
+    and district -> band -> (points, working).
+    """
+
+    def build():
+        band = " ".join(f"WHEN age <= {a} THEN {i}" for i, a in enumerate(AGE_BANDS))
+        rows = con.execute(
+            f"""WITH p AS (
+                    SELECT i.organisation_id, i.region_id, w.status_id,
+                           year(w.report_date) - year(i.start_date) AS age
+                    FROM intervention i JOIN water_point w ON w.wpdx_id = i.source_id
+                    WHERE i.source = 'wpdx' AND i.region_id IS NOT NULL
+                      AND w.status_id IN ('Yes', 'No')
+                )
+                SELECT organisation_id, region_id, CASE {band} ELSE {len(AGE_BANDS)} END,
+                       count(*), count(*) FILTER (WHERE status_id = 'Yes')
+                FROM p WHERE age >= 0 GROUP BY ALL"""
+        ).fetchall()
+        by_org: dict = {}
+        everyone: dict = {}
+        for org, region, b, n, ok in rows:
+            by_org.setdefault(org, {}).setdefault(region, {})[b] = (n, ok)
+            old_n, old_ok = everyone.setdefault(region, {}).get(b, (0, 0))
+            everyone[region][b] = (old_n + n, old_ok + ok)
+        return by_org, everyone
+
+    return _cached("water status", build)
+
+
+def _peer_estimates(con, org_id: str) -> list[dict]:
+    by_org, everyone = _water_status_counts(con)
+    mine = by_org.get(org_id, {})
+    districts = [d for region, bands in mine.items() if (d := peer_difference(bands, everyone[region]))]
+    if not districts:
+        return []
+    value, low, high = weighted_mean_interval([d[0] for d in districts], [d[1] for d in districts])
+    points = sum(d[1] for d in districts)
+    basis = (
+        f"{points:,} of its water points in {len(districts)} of {len(mine)} districts. Share that had water at "
+        "the last visit, minus the share among other organisations' points in the same district that were "
+        f"as old when visited (age bands up to {', '.join(map(str, AGE_BANDS))} years, and older). "
+    )
+    basis += (
+        "The interval comes from the variation between districts. "
+        if len(districts) >= MIN_UNITS
+        else "Too few districts for an interval. "
+    )
+    basis += (
+        "Not corrected for water source or technology, and a status is often reported by the "
+        "organisation itself, which can flatter its own points."
+    )
+    return [
+        {"sector": "water", "level": "peers", "metric": "Points with water, against comparable points nearby",
+         "value": value, "unit": "percentage points", "low": low, "high": high,
+         "evidence": verdict(value, low, high, True), "higher_is_better": True,
+         "n": len(districts), "n_total": len(mine), "basis": basis}
+    ]  # fmt: skip
+
+
 def _yearly(con, aoi_ids: list[str], indicator: str, min_periods: int) -> dict[str, dict[int, float]]:
     rows = con.execute(
         """SELECT aoi_id, year(period_start), avg(value) FROM indicator_value
@@ -483,7 +585,12 @@ def organisation_profile(con, org_id: str) -> dict | None:
         ).fetchall()
     ]  # fmt: skip
     outputs, water = _output_estimates(con, org_id)
-    estimates = outputs + _site_estimates(con, org_id) + _district_estimates(con, org_id, districts)
+    estimates = (
+        outputs
+        + _peer_estimates(con, org_id)
+        + _site_estimates(con, org_id)
+        + _district_estimates(con, org_id, districts)
+    )
 
     years = [p[k].year for p in projects for k in ("start_date", "end_date") if p[k]]
     if water and water["first_install_year"]:

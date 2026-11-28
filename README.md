@@ -1,23 +1,34 @@
-# Indirect satellite indicators for NGO impact
+# NGeo
 
-Phase 1: the satellite data foundation. Given a set of points (later: NGO-built
-water points), fetch, compute, store and display two indicator time series for
-a **site** (1 km disc) and a **control** (2–5 km ring) around each point:
+*(working title)* An analysis tool for charitable work in Africa: who works
+where, in which sector, and what changed there. It combines open registries of
+activities with satellite indicators, and reports results as **evidence found /
+inconclusive / no evidence**, never as a score.
 
-| Indicator | Source | Granularity |
-|---|---|---|
-| `ndvi_dry` – dry-season vegetation | Sentinel-2 L2A, 10 m, via Element 84 Earth Search (no login) | one value per dry season |
-| `ntl` – night lights | VIIRS DNB monthly composites via Google Earth Engine | one value per month |
-| five cheaper ones | MODIS, Dynamic World, Open Buildings, CHIRPS via Earth Engine | per season or year, see below |
+- **Map.** Water points (WPDx), and analysed sites (wells, forest carbon
+  projects, mini-grids) each with a comparison ring and indicator time series.
+  A click elsewhere opens the district: its indicators and the organisations
+  active there.
+- **Organisations.** A directory of everyone named on an activity, and a page
+  per organisation with its projects, counted outputs and effect estimates.
 
-WPDx water points for Uganda are loaded into the database but not yet analysed.
-Not yet built: functional/non-functional validation,
-difference-in-differences statistics, NGO aggregation, building growth.
+Sectors: water, forest, energy (plus "other" for the remaining aid activities).
+Not built: merging duplicate organisations, deployment with the full database.
 
 ```
-backend/   uv project (package `waterpoint`: api/, pipeline/, providers/, db/) + tests/
-frontend/  React Router v7 (SPA mode) + MapLibre + Recharts
-data/      seed_aois.geojson, the DuckDB file, and caches (gitignored)
+backend/    uv project, package `waterpoint`
+  api/        FastAPI endpoints
+  pipeline/   one loader per source, and the CLI (`uv run pipeline ...`)
+  providers/  satellite indicators for an area (Sentinel-2, Earth Engine)
+  db/         DuckDB schema and access
+  impact.py   organisation profiles and effect estimates
+  countries.py  the countries covered
+frontend/   React Router v7 (SPA mode), Tailwind, MapLibre, Recharts
+  app/routes/       map, organisations, organisation
+  app/components/   ui/ (shared kit), layout/, map/, charts/, organisation/
+  app/lib/          API client, formatting, labels, paths, theme
+scripts/    build-db.sh (rebuild everything), pull-africa.sh (extend to all of Africa)
+data/       the DuckDB file and download caches (not in git)
 ```
 
 ## Setup
@@ -119,8 +130,8 @@ run; needs Earth Engine access). It can be rerun after a failure.
 ## Other sectors and organisations
 
 Beyond water points the database holds forest projects
-and electrification sites for Uganda, Kenya, Tanzania, Rwanda and
-Ethiopia, a directory of organisations from IATI, and yearly indicators for
+and electrification sites (first built for Uganda, Kenya, Tanzania, Rwanda and
+Ethiopia; `scripts/pull-africa.sh` extends everything but energy to all of Africa), a directory of organisations from IATI, and yearly indicators for
 every district. All sources are open and need no login.
 
 ```sh
@@ -153,6 +164,41 @@ The database is not committed any more (163 MB with everything loaded); rebuild
 it with the commands above. The Docker image and Render setup below still
 assume a committed database and need adapting.
 
+## NGO activity dataset (for the night-light analysis)
+
+One row per NGO activity and location in Africa, with dates, budget and admin P-codes.
+
+```sh
+cd backend
+# once: download https://bulk-data.iatistandard.org/iati-data.zip to data/cache/ngo/ (0.8 GB)
+uv run python -m waterpoint.pipeline.ngo_extract   # IATI bulk archive -> NGO activities in Africa, ~10 min
+uv run python -m waterpoint.pipeline.ngo_dataset   # cleaning -> data/ngo/ngo_activities.parquet and .csv
+uv run python -m waterpoint.pipeline.ngo_report    # data/ngo/coverage_report.md and final_points.png
+```
+
+Sources: the official IATI bulk archive (no key needed, unlike the IATI Datastore API), ten
+AidData geocoded research releases as a benchmark, and HDX HAPI operational presence. The
+cleaning rules and their order are described at the top of `pipeline/ngo_dataset.py`; the
+reference files it needs (boundaries with P-codes from fieldmaps.io, capitals from Natural
+Earth, exchange rates and code lists from Code for IATI) go to `data/cache/ngo/ref/`.
+
+## Economic layer (wealth and financial access)
+
+```sh
+cd backend
+uv run pipeline load-wealth                 # Relative Wealth Index per district, 50 countries
+uv run python -m waterpoint.pipeline.econ   # data/econ/: points, panel per H3 cell and district, links to NGO sites
+```
+
+Loaded are the two sources that need no account: Meta's Relative Wealth Index and the places
+OpenStreetMap knows as banks, ATMs and money agents. The survey sources of measured outcomes
+(DHS, LSMS-ISA) need a registration; `docs/econ-sources.md` lists every source with its access
+and licence, and `data/econ/coverage_report.md` what the outputs cover.
+
+On the map, the orange layer has a third mode, **Wealth** (the index ranked within each country,
+because it is only relative within a country), and the financial access points appear as yellow
+dots when zoomed in (`GET /financial-points`).
+
 ## Run the app
 
 ```sh
@@ -167,18 +213,76 @@ The Vite dev server proxies `/api/*` to the backend.
 | `GET /health` | status and row counts |
 | `GET /aois` | GeoJSON FeatureCollection of all site and control geometries |
 | `GET /aois/{id}/timeseries?indicator=ndvi_dry\|ntl` | site and control series plus `install_date`; `id` may be a point, site or control id |
-| `GET /water-points` | all WPDx points as slim GeoJSON (id, `status_id`, `install_year`), gzip-compressed |
+| `GET /water-points?org=` | all WPDx points as slim GeoJSON (id, `status_id`, `install_year`), gzip-compressed; with `org` (repeatable) only those organisations' points |
+| `GET /heatmap/activity?sectors=&org=`, `GET /heatmap/outcome?sectors=` | weighted grid points for the map's two heat maps; `sectors` is a comma-separated choice of water, forest, energy and (activity only) other, `org` (repeatable) limits the activity to organisations |
 | `GET /regions/at?lon=&lat=` | the district at a point: yearly indicators and organisations with shares |
 | `GET /water-points/{wpdx_id}` | details of one water point (URL-encode the `+` in the id) |
 | `GET /organisations?q=&sector=&country=&org_type=&measured=` | organisation directory, largest first |
 | `GET /organisations/{id}` | one organisation: projects, counted outputs and effect estimates with a verdict |
 
+### The two heat maps
+
+Zoomed out, the map shows two heat maps on top of each other
+(`backend/src/waterpoint/heatmap.py`), both combining water, forest and energy:
+
+- **Activity** (blue): water points, forest projects and mini-grids from the site registries,
+  plus the cleaned NGO activity dataset in all sectors (`uv run pipeline load-ngo`, see "NGO
+  activity dataset"), counted per 0.1° cell. Each sector has diminishing returns of its own,
+  so 400,000 water points do not drown out the rest. The older IATI rows in `intervention`
+  are the same activities from another access point; they feed the organisation pages and
+  are not counted on the map.
+- **Measured improvement** (bright orange): per district, how much each sector's measurement changed
+  from 2016–20 to 2021–25, ranked among all districts of Africa and averaged over the sectors
+  measured there. Forest: yearly forest loss; energy: night lights (see below); water: share of visited
+  water points with water. Only districts that improved more than the median African district
+  are coloured. Water barely contributes: a point carries only the status of its last visit,
+  so the change compares different points, and only 81 districts have ten visits in both
+  periods.
+
+Each sector's rank counts only where that sector is measured: a district without forest is
+ranked on the remaining sectors and is not pulled down. Land where none of the chosen sectors is measured stays uncoloured.
+
+Countries without district boundaries (Libya, Mauritius) are handled at province level:
+`uv run pipeline compute-regions --indicator all --level 1 --country LBY --country MUS`.
+
+Night lights are scored in three steps (`remove_background`, `light_change`):
+
+1. Each year's background is taken off: the monthly VIIRS composites carry a floor that is not
+   light (districts without lights read about 0.00 in 2016, 0.20 in 2017, 0.30 in 2025). The
+   background of a year is the value of the darkest tenth of districts.
+2. The change is divided by the starting brightness plus 0.25. Plain percent rewards districts
+   that started dark, plain difference rewards cities; with this constant the result is
+   unrelated to the starting brightness across Africa.
+3. A district without detectable light in both periods counts as unchanged.
+
+The legend has a switch for the orange layer: **Change** (the improvement above) or **Current
+state**, the rank of a district's night-light brightness in 2021–25 among all African
+districts, as a stand-in for economic activity (`GET /heatmap/outcome?mode=state`). It shows
+whether activity sits in the better-off or the poorer parts of a country. Night lights say
+nothing about how income is spread, and the sector filter does not apply to this mode.
+
+Where both are strong, the blue is drawn over the orange. The improvement layer is a relative index of
+three different measurements, not an effect estimate, and it is only as fine as a district.
+A district can rank above the median and still have got worse in absolute terms. That activity
+and improvement coincide does not show that one caused the other.
+
+Single sites, comparison rings and water points appear from zoom 8 on, while the heat maps
+fade out.
+
+The bar at the top right of the map filters both heat maps by sector and searches
+organisations. Picking organisations limits the activity layer and the water points to them
+(an organisation counts for an activity whatever its role on it). The outcome layer is measured
+per district and does not change with the organisation.
+
 ### Organisation pages
 
-`/ngos` lists the organisations, `/ngo?id=…` shows one. The numbers come from
+`/organisations` lists the organisations, `/organisation?id=…` shows one. The numbers come from
 `backend/src/waterpoint/impact.py`, which documents the method. In short:
 
 - **Counted** outputs come from registries (water points, project area).
+- **Peer estimates** (water) are the share of an organisation's points that had water at the
+  last visit, minus the share among other organisations' points in the same district that
+  were as old when visited.
 - **Site estimates** are the change at a site relative to its comparison ring, after the
   start compared with before, over calendar years.
 - **District estimates** are the change in a district around the organisation's first start
