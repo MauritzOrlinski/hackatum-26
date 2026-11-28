@@ -53,14 +53,33 @@ export interface Timeseries {
   control: { aoi_id: string; values: IndicatorValue[] } | null;
 }
 
+const RETRIES = 3;
+const RETRY_DELAY_MS = 800;
+
+/**
+ * GET a JSON resource. A failed connection or a 502-504 (the backend restarting) is
+ * tried again a few times before giving up; any other error status fails at once.
+ */
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`/api${path}`);
-  if (!res.ok) {
-    throw new Error(
-      `${path} failed with ${res.status}. Is the backend running on port 8000?`,
-    );
+  for (let attempt = 0; ; attempt++) {
+    const last = attempt === RETRIES;
+    try {
+      const res = await fetch(`/api${path}`);
+      if (res.ok) return await res.json();
+      if (last || ![502, 503, 504].includes(res.status)) {
+        throw new HttpError(path, res.status);
+      }
+    } catch (error) {
+      if (last || error instanceof HttpError) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
   }
-  return res.json();
+}
+
+class HttpError extends Error {
+  constructor(path: string, status: number) {
+    super(`${path} failed with ${status}. Is the backend running?`);
+  }
 }
 
 export const fetchAois = () => get<AoiCollection>("/aois");
@@ -230,3 +249,96 @@ export const fetchOrganisation = (id: string) =>
   get<OrganisationProfile>(
     `/organisations/${id.split("/").map(encodeURIComponent).join("/")}`,
   );
+
+/** Walking time to the nearest health facility at one site, estimated three ways. */
+export interface HealthAccess {
+  /** Facilities known within the search radius around the site. */
+  n_facilities: number;
+  /** Travel-time model (Malaria Atlas Project, 2019), minutes on foot and motorised. */
+  grid_walk_min: number | null;
+  grid_motor_min: number | null;
+  /** Quickest route on today's OpenStreetMap roads and paths, minutes on foot. */
+  shortest_walk_min: number | null;
+  /** Share of random walks from the site that reach a facility, and their mean minutes. */
+  walk_probability: number | null;
+  walk_min: number | null;
+  /** False when the site is too far from any mapped road or path. */
+  on_network: boolean;
+}
+
+export const fetchSiteAccess = (pointId: string) =>
+  get<{ health: HealthAccess | null }>(
+    `/sites/${encodeURIComponent(pointId)}/access`,
+  );
+
+/** One NGO in the market list. */
+export interface MarketRow {
+  id: string;
+  name: string;
+  /** A (safest) to E, from the scorecard. */
+  rating: string;
+  /** Yearly loan rate from our data alone, in per cent. */
+  model_rate_pct: number;
+  /** Our rate corrected by the quotes. */
+  market_rate_pct: number;
+  n_quotes: number;
+}
+
+export interface ScoreFactor {
+  factor: string;
+  value: string;
+  points: number;
+  max_points: number;
+}
+
+/** One NGO as a borrower: how the rate is built and what has been quoted. */
+export interface MarketBook extends MarketRow {
+  model: {
+    score: number;
+    rating: string;
+    probability_of_default: number;
+    risk_free_pct: number;
+    risk_premium_pct: number;
+    expected_loss_pct: number;
+    rate_pct: number;
+    factors: ScoreFactor[];
+  };
+  market: {
+    rate_pct: number;
+    n_quotes: number;
+    median_quote_pct: number | null;
+    low_pct: number | null;
+    high_pct: number | null;
+    implied_default_probability: number;
+  };
+  /** Newest first. */
+  quotes: { rate_pct: number; at: string }[];
+  assumptions: {
+    risk_free_pct: number;
+    loss_given_default: number;
+    /** Our rate counts like this many quotes. */
+    model_weight: number;
+  };
+}
+
+export const fetchMarket = (q: string, limit: number) =>
+  get<{ total: number; ngos: MarketRow[] }>(
+    `/market?${new URLSearchParams({ q, limit: String(limit) })}`,
+  );
+
+export const fetchBook = (id: string) =>
+  get<MarketBook>(`/market/${encodeURIComponent(id)}/book`);
+
+/** Quote the yearly rate at which you would lend; returns the updated book. */
+export async function postQuote(
+  id: string,
+  ratePct: number,
+): Promise<MarketBook> {
+  const res = await fetch(`/api/market/${encodeURIComponent(id)}/quotes`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rate_pct: ratePct }),
+  });
+  if (!res.ok) throw new Error(`The quote was not accepted (${res.status}).`);
+  return res.json();
+}

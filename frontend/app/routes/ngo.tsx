@@ -1,52 +1,150 @@
 import { Link, useSearchParams } from "react-router";
 
+import { useState } from "react";
+
 import { Page } from "~/components/layout/AppHeader";
+import { OrderBook } from "~/components/market/OrderBook";
+import { QuoteForm } from "~/components/market/QuoteForm";
+import { RateBreakdown } from "~/components/market/RateBreakdown";
+import { RatingBadge } from "~/components/market/RatingBadge";
 import { DistrictsCard } from "~/components/organisation/DistrictsCard";
 import { EstimateList } from "~/components/organisation/EstimateList";
 import { ProjectsCard } from "~/components/organisation/ProjectsCard";
 import { Badge } from "~/components/ui/Badge";
+import { Card, CardHeader } from "~/components/ui/Card";
 import { ArrowLeftIcon } from "~/components/ui/icons";
 import { Notice, Skeleton } from "~/components/ui/Notice";
 import { Stat } from "~/components/ui/Stat";
-import { fetchOrganisation, type OrganisationProfile } from "~/lib/api";
-import { formatNumber, formatUsd } from "~/lib/format";
+import {
+  fetchBook,
+  fetchOrganisation,
+  type MarketBook,
+  type OrganisationProfile,
+} from "~/lib/api";
+import { formatNumber, formatRate, formatUsd } from "~/lib/format";
 import { countryLabel, orgTypeLabel } from "~/lib/labels";
-import { ORGANISATIONS_PATH, organisationPath } from "~/lib/paths";
+import { MARKET_PATH, ngoPath } from "~/lib/paths";
 import { APP_NAME } from "~/lib/theme";
 import { useAsync } from "~/lib/useAsync";
 
 export function meta() {
-  return [{ title: `Organisation · ${APP_NAME}` }];
+  return [{ title: `NGO · ${APP_NAME}` }];
 }
 
 const MAX_COUNTRIES = 6;
 
-/** One organisation: what it does, and what the data says about it. */
-export default function OrganisationPage() {
+/** One NGO in the market: its rate and quotes, then what it does and what the data says. */
+export default function NgoPage() {
   const [params] = useSearchParams();
   const id = params.get("id") ?? "";
-  const state = useAsync(() => fetchOrganisation(id), [id]);
+  const state = useAsync(
+    async () => ({
+      profile: await fetchOrganisation(id),
+      // organisations we could not rate have no book
+      book: await fetchBook(id).catch(() => null),
+    }),
+    [id],
+  );
 
   return (
     <Page>
       <Link
-        to={ORGANISATIONS_PATH}
+        to={MARKET_PATH}
         className="inline-flex items-center gap-1 text-sm font-medium text-muted hover:text-ink"
       >
-        <ArrowLeftIcon /> Organisations
+        <ArrowLeftIcon /> Market
       </Link>
       <div className="mt-4">
         {state.status === "loading" && <Skeleton lines={8} />}
         {state.status === "error" && (
           <Notice>This organisation could not be loaded.</Notice>
         )}
-        {state.status === "ready" && <Profile profile={state.data} />}
+        {state.status === "ready" && (
+          <Profile
+            key={id}
+            profile={state.data.profile}
+            initialBook={state.data.book}
+          />
+        )}
       </div>
     </Page>
   );
 }
 
-function Profile({ profile }: { profile: OrganisationProfile }) {
+/** Rate, quote form and order book of a rated NGO. */
+function MarketSection({
+  book,
+  onQuoted,
+}: {
+  book: MarketBook;
+  onQuoted: (book: MarketBook) => void;
+}) {
+  const { market } = book;
+  return (
+    <section className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat
+          label="Market rate"
+          value={formatRate(book.market_rate_pct)}
+          note={
+            market.n_quotes
+              ? `our rate and ${market.n_quotes} ${market.n_quotes === 1 ? "quote" : "quotes"}`
+              : "no quotes yet: our rate"
+          }
+        />
+        <Stat
+          label="Our rate"
+          value={formatRate(book.model_rate_pct)}
+          note={`rating ${book.rating}, from its record`}
+        />
+        <Stat
+          label="Median quote"
+          value={
+            market.median_quote_pct === null
+              ? "–"
+              : formatRate(market.median_quote_pct)
+          }
+          note={
+            market.low_pct === null
+              ? "nobody has quoted"
+              : `from ${formatRate(market.low_pct)} to ${formatRate(market.high_pct!)}`
+          }
+        />
+        <Stat
+          label="Default risk the market implies"
+          value={`${(market.implied_default_probability * 100).toFixed(1)}%`}
+          note={`ours: ${(book.model.probability_of_default * 100).toFixed(1)}% a year`}
+        />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader
+            title="Order book"
+            description="Each dot is one quote. Our rate counts like five quotes; the more people quote, the more the market rate follows them."
+          />
+          <div className="space-y-5 p-5">
+            <QuoteForm ngoId={book.id} onQuoted={onQuoted} />
+            <OrderBook book={book} />
+          </div>
+        </Card>
+        <Card>
+          <CardHeader title="How our rate is built" />
+          <RateBreakdown book={book} />
+        </Card>
+      </div>
+    </section>
+  );
+}
+
+function Profile({
+  profile,
+  initialBook,
+}: {
+  profile: OrganisationProfile;
+  initialBook: MarketBook | null;
+}) {
+  const [book, setBook] = useState(initialBook);
   const {
     organisation: org,
     summary,
@@ -74,6 +172,7 @@ function Profile({ profile }: { profile: OrganisationProfile }) {
             <Badge>+{summary.countries.length - MAX_COUNTRIES} countries</Badge>
           )}
           {years && <Badge tone="outline">{years}</Badge>}
+          {book && <RatingBadge rating={book.rating} />}
         </div>
         {org.same_name.length > 0 && (
           <p className="mt-3 text-xs text-muted">
@@ -82,7 +181,7 @@ function Profile({ profile }: { profile: OrganisationProfile }) {
               <span key={other.id}>
                 {i > 0 && ", "}
                 <Link
-                  to={organisationPath(other.id)}
+                  to={ngoPath(other.id)}
                   className="text-accent hover:underline"
                 >
                   {other.name} ({other.id})
@@ -94,6 +193,16 @@ function Profile({ profile }: { profile: OrganisationProfile }) {
         )}
       </header>
 
+      {book ? (
+        <MarketSection book={book} onQuoted={setBook} />
+      ) : (
+        <Notice>
+          Not rated as a borrower: we rate NGOs that implemented at least three
+          recorded activities.
+        </Notice>
+      )}
+
+      <h2 className="text-xl font-semibold tracking-tight">What it does</h2>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
           label="Activities and projects"

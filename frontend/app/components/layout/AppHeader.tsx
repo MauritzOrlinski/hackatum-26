@@ -1,14 +1,14 @@
 import { NavLink, useLocation } from "react-router";
 
-import { MAP_PATH, ORGANISATIONS_PATH } from "~/lib/paths";
+import { MAP_PATH, MARKET_PATH } from "~/lib/paths";
 import { APP_NAME } from "~/lib/theme";
 
 const NAV = [
   { to: MAP_PATH, label: "Map", end: true },
-  { to: ORGANISATIONS_PATH, label: "Organisations", end: false },
+  { to: MARKET_PATH, label: "Market", end: false },
 ];
 
-/** Bar at the top of every page: product name and the two sections. */
+/** Bar at the top of every page: product name and the two sections, map and market. */
 export function AppHeader() {
   // the map page is dark, the header follows it
   const onMap = useLocation().pathname === MAP_PATH;

@@ -41,7 +41,7 @@ OUTCOMES = {
     "forest": ("yearly forest loss, in percentage points of year-2000 forest", False),
     "energy": ("night lights, relative to where the district started (see light_change)", True),
 }
-MODES = ("change", "state", "wealth")  # what the outcome layer shows
+MODES = ("change", "wellbeing")  # what the outcome layer shows
 
 
 def ranks(values: dict[str, float]) -> dict[str, float]:
@@ -158,6 +158,35 @@ def relative_wealth(con) -> dict[str, float]:
     return {r: rank for values in by_country.values() for r, rank in ranks(values).items()}
 
 
+def health_access(con) -> dict[str, float]:
+    """District -> rank of its walking time to the nearest hospital or clinic among all
+    districts, 0 = longest walk, 1 = shortest. From a model of travel times for 2019
+    (Malaria Atlas Project), averaged over the district's area, not over where people live."""
+    rows = con.execute(
+        "SELECT region_id, value FROM region_indicator WHERE indicator = 'health_walk_min' AND value IS NOT NULL"
+    ).fetchall()
+    return ranks({region_id: -minutes for region_id, minutes in rows})
+
+
+def economic_wellbeing(con) -> dict[str, float]:
+    """District -> how well off it is today, 0 to 1: the rank of the mean of up to three ranks.
+
+    - night lights today, ranked among all districts (economic_state)
+    - walking time to health care, ranked among all districts (health_access)
+    - Relative Wealth Index, ranked within the country (relative_wealth)
+
+    A district is scored on the parts it has. The three are not independent: the wealth
+    index is itself modelled from satellite imagery. And they are not on one scale: the
+    wealth rank compares a district with its own country, the other two with all of Africa.
+    """
+    parts = (economic_state(con), health_access(con), relative_wealth(con))
+    districts = set().union(*parts)
+    combined = {r: mean(part[r] for part in parts if r in part) for r in districts}
+    # Averages of ranks bunch up in the middle; ranking them again spreads the districts
+    # evenly from 0 to 1, so that the map's "median" is the median district.
+    return ranks(combined)
+
+
 def _district_outcomes(con) -> dict[str, dict[str, float]]:
     """sector -> district -> change from the earlier to the recent window.
 
@@ -271,19 +300,17 @@ def _unit_condition(con) -> str:
 def outcome_geojson(con, sectors=None, mode: str = "change") -> str:
     """Grid points on land, weighted by one of two things (`mode`):
 
-    change  how much the chosen sectors improved from 2016-20 to 2021-25 (outcome_index)
-    state   how bright the district is at night today (economic_state); sectors play no part
-    wealth  how wealthy the district is within its country (relative_wealth); no sectors either
+    change     how much the chosen sectors improved from 2016-20 to 2021-25 (outcome_index)
+    wellbeing  how well off the district is today: night lights, walking time to health
+               care and wealth combined (economic_wellbeing); sectors play no part
 
     Only points inside a district with a value are returned, each with the value as `w`.
     """
     sectors = _sectors(sectors)
 
     def build() -> str:
-        if mode == "state":
-            index = economic_state(con)
-        elif mode == "wealth":
-            index = relative_wealth(con)
+        if mode == "wellbeing":
+            index = economic_wellbeing(con)
         else:
             outcomes = _district_outcomes(con)
             index = outcome_index({s: outcomes[s] for s in sectors})

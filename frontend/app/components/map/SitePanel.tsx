@@ -4,14 +4,16 @@ import { SeriesChart } from "~/components/charts/SeriesChart";
 import { Notice, Skeleton } from "~/components/ui/Notice";
 import { Eyebrow, Sheet } from "~/components/ui/Sheet";
 import {
+  fetchSiteAccess,
   fetchTimeseries,
   fetchWaterPoint,
   type Sector,
   type WaterPointDetail,
 } from "~/lib/api";
-import { ORGANISATIONS_PATH } from "~/lib/paths";
+import { MARKET_PATH } from "~/lib/paths";
 import { useAsync } from "~/lib/useAsync";
 
+import { AccessCard } from "./AccessCard";
 import { GROUPS, PERIOD_LABEL, chartsFor } from "./siteCharts";
 import { WATER_STATUS } from "./waterPointLayer";
 
@@ -45,6 +47,9 @@ export function SitePanel({ pointId, sector, onClose }: Props) {
       series: await Promise.all(
         charts.map((c) => fetchTimeseries(pointId, c.indicator)),
       ),
+      // computed for a few sites so far
+      access:
+        (await fetchSiteAccess(pointId).catch(() => null))?.health ?? null,
       // only water sites have a WPDx record
       waterPoint:
         sector === "water"
@@ -76,6 +81,7 @@ export function SitePanel({ pointId, sector, onClose }: Props) {
           {state.data.waterPoint && (
             <WaterPointSummary wp={state.data.waterPoint} />
           )}
+          {state.data.access && <AccessCard access={state.data.access} />}
           {GROUPS.filter((g) => charts.some((c) => c.group === g)).map(
             (group) => (
               <section key={group} className="space-y-5">
@@ -107,12 +113,9 @@ export function SitePanel({ pointId, sector, onClose }: Props) {
           <p className="border-t border-line pt-4 text-xs text-subtle">
             These are the raw series. Before-and-after estimates for forest and
             electrification sites are on the page of the organisation behind
-            them, under{" "}
-            <Link
-              to={ORGANISATIONS_PATH}
-              className="text-accent hover:underline"
-            >
-              Organisations
+            them, in the{" "}
+            <Link to={MARKET_PATH} className="text-accent hover:underline">
+              Market
             </Link>
             .
           </p>

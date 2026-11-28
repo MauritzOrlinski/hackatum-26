@@ -219,6 +219,33 @@ CREATE TABLE IF NOT EXISTS ngo_activity (
     title              TEXT
 );
 
+-- Walking time to the nearest service at single analysed sites, estimated three ways
+-- (see pipeline/access.py).
+CREATE TABLE IF NOT EXISTS site_access (
+    point_id          TEXT NOT NULL,     -- aoi.parent_point_id
+    service           TEXT NOT NULL,     -- 'health'
+    n_facilities      INTEGER,           -- facilities OpenStreetMap has within the search radius
+    n_junctions       INTEGER,           -- size of the road network used
+    grid_walk_min     DOUBLE,            -- travel-time model (MAP 2019), on foot
+    grid_motor_min    DOUBLE,            -- same, motorised
+    shortest_walk_min DOUBLE,            -- quickest route on the OpenStreetMap network
+    walk_probability  DOUBLE,            -- share of random walks that reach a facility
+    walk_min          DOUBLE,            -- mean walking time of those that do
+    walk_steps        DOUBLE,
+    on_network        BOOLEAN,           -- false: the site is too far from any mapped road
+    params            JSON,
+    computed_at       TIMESTAMP NOT NULL,
+    PRIMARY KEY (point_id, service)
+);
+
+-- The order book of the market view: one row each time someone states the yearly rate at
+-- which they would lend to an NGO (see market.py).
+CREATE TABLE IF NOT EXISTS quote (
+    organisation_id TEXT NOT NULL,
+    rate_pct        DOUBLE NOT NULL,
+    created_at      TIMESTAMP NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS pipeline_run (
     id          TEXT PRIMARY KEY,
     started_at  TIMESTAMP NOT NULL,

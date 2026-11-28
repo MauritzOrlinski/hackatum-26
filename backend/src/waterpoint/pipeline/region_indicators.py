@@ -78,6 +78,26 @@ def _modis_ndvi(ee, col, y):
     return _year(ee, col, y).map(good).mean()
 
 
+# Malaria Atlas Project, Weiss et al. 2020. These two assets replace the catalogue entry
+# Oxford/MAP/accessibility_to_healthcare_2019, which Earth Engine now reports as corrupted
+# (checked 2026-11-28).
+HEALTH_ACCESS = "projects/malariaatlasproject/assets/accessibility/accessibility_to_healthcare/2019"
+HEALTH_ACCESS_WALKING = HEALTH_ACCESS + "_walking_only"
+HEALTH_ACCESS_YEAR = 2019
+
+
+def _health_access(ee, region, last_year):
+    """Mean travel time in minutes to the nearest hospital or clinic, on foot and with
+    motorised transport. One map, for 2019, on a grid of about 1 km."""
+    image = ee.Image(HEALTH_ACCESS_WALKING).rename("walk").addBands(ee.Image(HEALTH_ACCESS).rename("motor"))
+    stats = image.reduceRegion(ee.Reducer.mean(), region, scale=1000, maxPixels=1e11, tileScale=4).getInfo()
+    return [
+        ("health_walk_min", HEALTH_ACCESS_YEAR, stats.get("walk")),
+        ("health_motor_min", HEALTH_ACCESS_YEAR, stats.get("motor")),
+    ]
+
+
+_health_access.dataset = HEALTH_ACCESS
 _forest.dataset = HANSEN
 INDICATORS = {
     "forest": _forest,  # writes forest_loss_ha and forest_2000_ha
@@ -90,6 +110,7 @@ INDICATORS = {
         "rain_mm", "UCSB-CHC/CHIRPS/V3/PENTAD", 2001, "mean", 5566,
         lambda ee, col, y: _year(ee, col, y).select("precipitation").sum(),
     ),
+    "health_access": _health_access,  # writes health_walk_min and health_motor_min
     "population": _annual(
         "population", "WorldPop/GP/100m/pop", 2000, "sum", 92.77,
         lambda ee, col, y: col.filter(ee.Filter.eq("year", y)).select("population").mosaic(),
@@ -127,7 +148,7 @@ def compute_regions(
         raise ValueError(f"unknown region indicator {indicator!r}; expected one of {list(INDICATORS)}")
     last_complete_year = (today or date.today()).year - 1
     last_year = min(last_complete_year, LAST_YEAR.get(indicator, last_complete_year))
-    marker = "forest_loss_ha" if indicator == "forest" else indicator
+    marker = {"forest": "forest_loss_ha", "health_access": "health_walk_min"}.get(indicator, indicator)
     source = f"gee/{INDICATORS[indicator].dataset}"
 
     db.init_db()

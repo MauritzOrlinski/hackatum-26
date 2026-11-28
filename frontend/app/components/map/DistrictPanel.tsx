@@ -10,7 +10,7 @@ import {
   orgTypeLabel,
   sectorLabel,
 } from "~/lib/labels";
-import { organisationPath } from "~/lib/paths";
+import { ngoPath } from "~/lib/paths";
 import { useAsync } from "~/lib/useAsync";
 
 /** District indicators shown as a small table. */
@@ -173,7 +173,7 @@ function SectorOrganisations({
           >
             <span className="min-w-0 flex-1">
               <Link
-                to={organisationPath(o.organisation_id)}
+                to={ngoPath(o.organisation_id)}
                 className="font-medium text-accent hover:underline"
               >
                 {o.name ?? o.organisation_id}

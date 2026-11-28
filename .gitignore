@@ -11,3 +11,6 @@ __pycache__/
 node_modules/
 frontend/build/
 frontend/.react-router/
+
+# osmnx keeps its downloads here
+backend/cache/

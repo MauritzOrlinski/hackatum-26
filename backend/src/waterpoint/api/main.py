@@ -3,12 +3,13 @@
 import json
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Response
+from fastapi import APIRouter, Body, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from waterpoint import config, heatmap, impact
+from waterpoint import config, heatmap, impact, market
 from waterpoint.db import core as db
 from waterpoint.pipeline.run import INDICATORS
 from waterpoint.pipeline.wpdx import ORG_TYPE_SQL
@@ -218,14 +219,13 @@ def heatmap_layer(
     activity only, other (default: all).
     `org` may be repeated and limits the activity to those organisations; the
     outcome is measured per district and cannot be limited to an organisation.
-    `mode` chooses what the outcome shows: `change` (improvement over time), `state`
-    (current night-light brightness as a stand-in for economic activity) or `wealth`
-    (Relative Wealth Index, ranked within each country).
+    `mode` chooses what the outcome shows: `change` (improvement over time) or `wellbeing`
+    (night lights, walking time to health care and wealth today, combined).
     """
     if layer not in ("activity", "outcome"):
         raise HTTPException(404, "layer is 'activity' or 'outcome'")
     if mode not in heatmap.MODES:
-        raise HTTPException(422, "mode is 'change', 'state' or 'wealth'")
+        raise HTTPException(422, f"mode is one of {', '.join(heatmap.MODES)}")
     chosen = None if sectors is None else sectors.split(",")
     with db.connect(read_only=True) as con:
         if layer == "activity":
@@ -233,6 +233,55 @@ def heatmap_layer(
         else:
             body = heatmap.outcome_geojson(con, chosen, mode)
     return Response(body, media_type="application/geo+json")
+
+
+SITE_ACCESS = ["n_facilities", "grid_walk_min", "grid_motor_min", "shortest_walk_min",
+               "walk_probability", "walk_min", "on_network"]  # fmt: skip
+
+
+@router.get("/sites/{point_id:path}/access")
+def site_access(point_id: str) -> dict:
+    """Walking time to the nearest health facility at one analysed site, estimated three
+    ways (pipeline/access.py). `health` is null for a site that has not been computed."""
+    with db.connect(read_only=True) as con:
+        row = con.execute(
+            f"SELECT {', '.join(SITE_ACCESS)} FROM site_access WHERE point_id = ? AND service = 'health'",
+            [point_id],
+        ).fetchone()
+    return {"health": dict(zip(SITE_ACCESS, row, strict=True)) if row else None}
+
+
+@router.get("/market")
+def market_listing(q: str = "", limit: int = Query(50, le=500), offset: int = 0) -> dict:
+    """The NGOs rated as borrowers, with our rate and the market rate, lowest market rate
+    first (see waterpoint/market.py)."""
+    with db.connect(read_only=True) as con:
+        rows = market.listing(con, q)
+    return {"total": len(rows), "assumptions": market.ASSUMPTIONS, "ngos": rows[offset : offset + limit]}
+
+
+@router.get("/market/{org_id:path}/book")
+def market_book(org_id: str) -> dict:
+    """One NGO as a borrower: what the rate is built from, and the quotes so far."""
+    with db.connect(read_only=True) as con:
+        found = market.book(con, org_id)
+    if found is None:
+        raise HTTPException(404, f"no rated NGO {org_id!r}")
+    return found
+
+
+@router.post("/market/{org_id:path}/quotes")
+def market_quote(org_id: str, rate_pct: float = Body(..., embed=True)) -> dict:
+    """Quote the yearly rate, in per cent, at which you would lend to this NGO. Returns the
+    book with the new market rate."""
+    with db.connect() as con:
+        try:
+            market.add_quote(con, org_id, rate_pct)
+        except KeyError:
+            raise HTTPException(404, f"no rated NGO {org_id!r}") from None
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        return market.book(con, org_id)
 
 
 @router.get("/financial-points")
@@ -304,3 +353,14 @@ class Frontend(StaticFiles):
 
 if config.FRONTEND_DIST.is_dir():
     app.mount("/", Frontend(directory=config.FRONTEND_DIST, html=True), name="frontend")
+
+    @app.middleware("http")
+    async def pages_before_api(request, call_next):
+        """A browser opening or reloading a page gets the website, even where the path is
+        also an API route without the /api prefix (/organisations is both)."""
+        path = request.url.path
+        wants_page = request.method == "GET" and "text/html" in request.headers.get("accept", "")
+        is_api = path.startswith(("/api", "/docs", "/redoc"))  # /docs: FastAPI's own pages
+        if wants_page and not is_api and "." not in path.rsplit("/", 1)[-1]:
+            return FileResponse(config.FRONTEND_DIST / "index.html")
+        return await call_next(request)

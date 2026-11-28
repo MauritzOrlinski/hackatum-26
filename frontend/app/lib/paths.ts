@@ -1,11 +1,12 @@
 // Addresses of the pages, in one place.
 
 export const MAP_PATH = "/";
-export const ORGANISATIONS_PATH = "/organisations";
+export const MARKET_PATH = "/market";
 
 // Organisation ids contain slashes and colons, so they travel as a query parameter.
-export const organisationPath = (id: string) =>
-  `/organisation?id=${encodeURIComponent(id)}`;
+/** One NGO's page in the market: what we know about it, its rate and its quotes. */
+export const ngoPath = (id: string) =>
+  `/market/ngo?id=${encodeURIComponent(id)}`;
 
 /** The map with one analysed site selected. */
 export const sitePath = (siteId: string) =>

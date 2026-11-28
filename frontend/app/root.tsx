@@ -78,6 +78,13 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
           {notFound ? "Page not found" : "Something went wrong"}
         </h1>
         <p className="mt-2 text-sm text-muted">{details}</p>
+        <button
+          type="button"
+          onClick={() => window.location.assign("/")}
+          className="mt-6 rounded-lg bg-ink px-4 py-2 text-sm font-medium text-surface"
+        >
+          Back to the map
+        </button>
         {import.meta.env.DEV && error instanceof Error && error.stack && (
           <pre className="mt-6 overflow-x-auto rounded-xl bg-canvas p-4 text-xs">
             <code>{error.stack}</code>

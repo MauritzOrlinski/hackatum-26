@@ -1,0 +1,96 @@
+"""The market view: rate estimation and the order book."""
+
+from datetime import date
+
+import pytest
+from fastapi.testclient import TestClient
+
+from waterpoint import config, market
+from waterpoint.db import core as db
+
+STRONG = {"name": "Big NGO", "activities": 400, "first_year": 2005, "last_year": 2025,
+          "budget_usd": 2e8, "countries": 9, "funders": 12}  # fmt: skip
+WEAK = {"name": "New NGO", "activities": 3, "first_year": 2018, "last_year": 2019,
+        "budget_usd": None, "countries": 1, "funders": 0}  # fmt: skip
+TODAY = date(2026, 11, 28)
+
+
+def test_scorecard_gives_full_points_to_a_long_broad_record_and_few_to_a_thin_one():
+    strong = market.model_rate(STRONG, TODAY)
+    weak = market.model_rate(WEAK, TODAY)
+    assert strong["score"] == 100 and strong["rating"] == "A"
+    assert weak["rating"] == "E" and weak["score"] < 10
+    assert {f["factor"]: f["points"] for f in weak["factors"]}["Active recently"] == 0  # last start 2019
+
+
+def test_rate_is_risk_free_plus_premium_plus_expected_loss():
+    a = market.rate_from_score(90)
+    # rating A: 1 % default, 60 % of the loan lost -> 0.6 points of expected loss
+    assert (a["risk_free_pct"], a["risk_premium_pct"], a["expected_loss_pct"]) == (4.5, 1.0, 0.6)
+    assert a["rate_pct"] == pytest.approx(6.1)
+    assert market.rate_from_score(10)["rate_pct"] > market.rate_from_score(40)["rate_pct"] > a["rate_pct"]
+
+
+def test_quotes_pull_the_rate_towards_their_median_and_may_go_below_ours():
+    assert market.market_rate(10.0, [])["rate_pct"] == 10.0
+    one = market.market_rate(10.0, [4.0])
+    assert one["rate_pct"] == pytest.approx(9.0)  # ours counts like five quotes
+    many = market.market_rate(10.0, [4.0] * 45)
+    assert many["rate_pct"] == pytest.approx(4.6) and many["rate_pct"] < 10.0  # no floor at our rate
+    wild = market.market_rate(10.0, [4.0, 4.0, 4.0, 4.0, 90.0])
+    assert wild["median_quote_pct"] == 4.0 and wild["high_pct"] == 90.0  # one wild quote moves nothing
+
+
+def test_implied_default_probability_follows_the_rate_and_is_never_negative():
+    assert market.implied_default_probability(6.1, 1.0) == pytest.approx(0.01)
+    assert market.implied_default_probability(5.0, 1.0) == 0.0
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "test.duckdb")
+    db.init_db()
+    with db.connect() as con:
+        con.execute("INSERT INTO organisation VALUES ('NGO-1', 'Well Builders', 'ngo', '21', 'test')")
+        con.execute("INSERT INTO organisation VALUES ('GOV-1', 'A Ministry', 'government', '10', 'test')")
+        con.execute("INSERT INTO organisation VALUES ('DONOR', 'A Donor', 'government', '10', 'test')")
+        for i, year in enumerate((2015, 2019, 2024)):
+            for org in ("NGO-1", "GOV-1"):
+                con.execute(
+                    """INSERT INTO intervention (id, sector, source, source_id, organisation_id, country,
+                                                 location_precision, start_date, budget_usd)
+                       VALUES (?, 'water', 'iati', ?, ?, 'UGA', 'country', ?, 100000)""",
+                    [f"{org}-{i}", f"{org}-{i}", org, date(year, 1, 1)],
+                )
+                con.execute(
+                    "INSERT INTO intervention_org VALUES ('iati', ?, ?, 'implementing')", [f"{org}-{i}", org]
+                )
+                con.execute(
+                    "INSERT INTO intervention_org VALUES ('iati', ?, 'DONOR', 'funding')", [f"{org}-{i}"]
+                )
+    from waterpoint.api.main import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+def test_market_lists_only_ngos_and_a_quote_moves_the_market_rate(client):
+    listing = client.get("/market").json()
+    assert [n["id"] for n in listing["ngos"]] == ["NGO-1"]  # the ministry is not an NGO
+    before = client.get("/market/NGO-1/book").json()
+    assert before["features"] == {"name": "Well Builders", "activities": 3, "first_year": 2015,
+                                  "last_year": 2024, "budget_usd": 300000.0, "countries": 1, "funders": 1}  # fmt: skip
+    assert before["n_quotes"] == 0 and before["market_rate_pct"] == before["model_rate_pct"]
+
+    after = client.post("/market/NGO-1/quotes", json={"rate_pct": 2.0}).json()
+    assert after["n_quotes"] == 1 and after["market_rate_pct"] < before["model_rate_pct"]
+    assert after["quotes"][0]["rate_pct"] == 2.0
+    assert client.get("/market").json()["ngos"][0]["market_rate_pct"] == after["market_rate_pct"]
+
+
+def test_market_rejects_impossible_quotes_and_unknown_ngos(client):
+    assert client.post("/market/NGO-1/quotes", json={"rate_pct": -1}).status_code == 422
+    assert client.post("/market/NGO-1/quotes", json={"rate_pct": 500}).status_code == 422
+    assert client.post("/market/GOV-1/quotes", json={"rate_pct": 5}).status_code == 404
+    assert client.get("/market/NOBODY/book").status_code == 404

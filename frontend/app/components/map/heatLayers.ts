@@ -60,8 +60,8 @@ const layerId = (layer: HeatLayer) => `heat-${layer}`;
 const ORG_BOOST = 4;
 
 /** What the heat maps are limited to. */
-/** What the outcome layer shows: improvement over time, night-light brightness today, or wealth within the country. */
-export type OutcomeMode = "change" | "state" | "wealth";
+/** What the orange layer shows: improvement over time, or how well off a district is today. */
+export type OutcomeMode = "change" | "wellbeing";
 
 export interface HeatFilter {
   sectors: MapSector[];
