@@ -53,6 +53,7 @@ export function DistrictPanel({ lon, lat, onClose }: Props) {
       {data && (
         <div className="space-y-7">
           <IndicatorTable indicators={data.indicators} />
+          {data.literacy && <LiteracyCard data={data.literacy} />}
           <section>
             <Eyebrow>Organisations with located activities</Eyebrow>
             <p className="mb-4 mt-1.5 text-xs text-muted">
@@ -195,5 +196,51 @@ function SectorOrganisations({
         </p>
       )}
     </div>
+  );
+}
+
+function LiteracyCard({ data }: { data: NonNullable<RegionSummary["literacy"]> }) {
+  const first = data.series[0];
+  return (
+    <section>
+      <Eyebrow>National adult literacy · ages 15+</Eyebrow>
+      <p className="mt-2 text-xl font-semibold tabular-nums">
+        {data.latest ? `${data.latest.value.toFixed(1)}% · ${data.latest.year}` : "No observation available"}
+      </p>
+      <p className="mt-2 text-xs text-muted">
+        {data.eligible
+          ? "National literacy rank contributes 15% before the final wellbeing ranking, where local indicators exist."
+          : data.status === "stale"
+            ? `Latest observation is over ${data.max_age} years old; excluded from wellbeing.`
+            : "Literacy is unavailable; wellbeing uses the available local indicators."}
+        {" "}This country-level figure is shared by every district. It does not measure local literacy or NGO impact.
+      </p>
+      {data.change_pp !== null && data.latest && (
+        <p className="mt-2 text-sm tabular-nums">
+          {data.change_pp >= 0 ? "+" : ""}{data.change_pp.toFixed(1)} percentage points,
+          {" "}{first.year}–{data.latest.year}. Separate from the district improvement score.
+        </p>
+      )}
+      {data.series.length > 0 && (
+        <details className="mt-3 text-xs">
+          <summary className="cursor-pointer text-accent">Observation history ({data.series.length} years)</summary>
+          <p className="mt-2 text-muted">Reported observations only; gaps are not interpolated.</p>
+          <div className="mt-2 max-h-48 overflow-auto">
+            <table className="w-full tabular-nums">
+              <thead><tr><th className="text-left">Year</th><th className="text-right">Literate adults</th></tr></thead>
+              <tbody>{data.series.map(p => (
+                <tr key={p.year} className="border-b border-line">
+                  <td className="py-1">{p.year}</td><td className="text-right">{p.value.toFixed(1)}%</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </details>
+      )}
+      <p className="mt-3 text-xs text-subtle">
+        <a href={data.source} target="_blank" rel="noreferrer" className="text-accent hover:underline">World Bank / UNESCO UIS</a>
+        {" "}· snapshot updated {data.updated}
+      </p>
+    </section>
   );
 }

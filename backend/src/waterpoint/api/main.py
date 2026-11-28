@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from waterpoint import config, heatmap, impact, market
+from waterpoint import config, heatmap, impact, literacy, market
 from waterpoint.db import core as db
 from waterpoint.pipeline.run import INDICATORS
 from waterpoint.pipeline.wpdx import ORG_TYPE_SQL
@@ -200,6 +200,7 @@ def region_at(lon: float, lat: float) -> dict:
     return {
         "region": {"id": region_id, "country": region[1], "name": region[2]},
         "indicators": indicators,
+        "literacy": literacy.context(region[1]),
         "organisations": organisations,
         "located_interventions": dict(sites),
     }

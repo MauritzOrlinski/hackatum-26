@@ -116,7 +116,21 @@ export interface WaterPointDetail {
 export const fetchWaterPoint = (wpdxId: string) =>
   get<WaterPointDetail>(`/water-points/${encodeURIComponent(wpdxId)}`);
 
+export interface LiteracyContext {
+  scope: "national";
+  source: string;
+  updated: string;
+  series: { year: number; value: number }[];
+  latest: { year: number; value: number } | null;
+  eligible: boolean;
+  status: "included" | "stale" | "missing";
+  max_age: number;
+  weight: number;
+  change_pp: number | null;
+}
+
 export interface RegionSummary {
+  literacy?: LiteracyContext;
   region: { id: string; country: string; name: string };
   indicators: Record<string, { year: number; value: number | null }[]>;
   organisations: {

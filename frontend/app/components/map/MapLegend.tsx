@@ -18,8 +18,8 @@ const OUTCOME: Record<
     ends: ["median", "most improved"],
   },
   wellbeing: {
-    tab: "Economic wellbeing",
-    title: "Economic wellbeing today",
+    tab: "Wellbeing",
+    title: "Wellbeing & opportunity",
     ends: ["median", "best off"],
   },
 };
@@ -114,6 +114,14 @@ export function MapLegend({
               </div>
             )}
           </div>
+
+          {showOutcome && outcomeMode === "wellbeing" && (
+            <p className="text-subtle">
+              Prototype: local economic and healthcare indicators, plus 15% national
+              adult literacy where reported within ten years. Click a district for
+              its literacy history. Relative ranking, not an absolute score.
+            </p>
+          )}
 
           {zoomedIn && (
             <div className="space-y-2.5 border-t border-line pt-3.5">

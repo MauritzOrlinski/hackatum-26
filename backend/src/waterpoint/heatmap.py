@@ -18,7 +18,7 @@ import json
 from math import log1p
 from statistics import mean
 
-from waterpoint import impact
+from waterpoint import impact, literacy
 
 SECTORS = ("water", "forest", "energy")  # sectors with a measured outcome
 ACTIVITY_SECTORS = (*SECTORS, "other")  # the activity layer also knows everything else
@@ -175,6 +175,8 @@ def economic_wellbeing(con) -> dict[str, float]:
     - walking time to health care, ranked among all districts (health_access)
     - Relative Wealth Index, ranked within the country (relative_wealth)
 
+    Fresh national literacy contributes 15% before the final rank; missing or stale
+    literacy leaves the original combined value unchanged. No literacy-only districts.
     A district is scored on the parts it has. The three are not independent: the wealth
     index is itself modelled from satellite imagery. And they are not on one scale: the
     wealth rank compares a district with its own country, the other two with all of Africa.
@@ -182,6 +184,11 @@ def economic_wellbeing(con) -> dict[str, float]:
     parts = (economic_state(con), health_access(con), relative_wealth(con))
     districts = set().union(*parts)
     combined = {r: mean(part[r] for part in parts if r in part) for r in districts}
+    national = literacy.district_ranks(con)
+    combined = {
+        r: (1 - literacy.WEIGHT) * value + literacy.WEIGHT * national[r] if r in national else value
+        for r, value in combined.items()
+    }
     # Averages of ranks bunch up in the middle; ranking them again spreads the districts
     # evenly from 0 to 1, so that the map's "median" is the median district.
     return ranks(combined)

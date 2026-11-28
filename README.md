@@ -278,14 +278,33 @@ Night lights are scored in three steps (`remove_background`, `light_change`):
    unrelated to the starting brightness across Africa.
 3. A district without detectable light in both periods counts as unchanged.
 
-The legend has a switch for the orange layer: **Change** (the improvement above) or **Economic
-wellbeing** (`GET /heatmap/outcome?mode=wellbeing`), how well off a district is today. It is the
+The legend has a switch for the orange layer: **Change** (the improvement above) or **Wellbeing & opportunity** (`GET /heatmap/outcome?mode=wellbeing`), how well off a district is today. It is the
 mean of up to three ranks: night-light brightness in 2021–25 and walking time to health care,
 each ranked among all African districts, and the Relative Wealth Index, ranked within the
 country because it is only relative within a country. A district is scored on the parts it has.
 The three are not independent (the wealth index is modelled from satellite imagery) and not on
 one scale, so read it as a rough picture of where activity sits, not as a measurement. The
 sector filter does not apply to this mode.
+
+On the `prototype/literacy-wellbeing` branch, national adult literacy adds an experimental
+education component. For countries with an observation no more than ten calendar years
+old, the combined value is `0.85 × mean(local ranks) + 0.15 × national literacy rank`,
+then ranked again across districts. Countries are ranked once, equally, among those with
+fresh literacy data. Missing or stale literacy leaves the original combined value unchanged
+(its final relative position can still change). Literacy alone never creates a district score.
+The 15% weight and ten-year cutoff are prototype choices, not validated measures.
+
+The bundled World Bank / UNESCO UIS snapshot (`SE.ADT.LITR.ZS`, adults 15+, both sexes)
+was updated 2026-11-11: 53 countries have observations and 49 have at least two.
+District details show the national value and year, inclusion status, all actual observations,
+and first-to-last percentage-point change. This history is separate from the district
+improvement score; gaps are not interpolated. National data cannot establish district literacy
+or attribute changes to NGOs. Data license: CC BY 4.0; source:
+https://data.worldbank.org/indicator/SE.ADT.LITR.ZS.
+
+Refresh from the repository root with
+`backend/.venv/bin/python scripts/refresh-literacy.py`, then restart the API to clear caches.
+The packaged JSON requires no database migration or network access at runtime.
 
 Where both are strong, the blue is drawn over the orange. The improvement layer is a relative index of
 three different measurements, not an effect estimate, and it is only as fine as a district.

@@ -1,0 +1,57 @@
+from waterpoint import heatmap, literacy
+
+
+def test_freshness_and_history(monkeypatch):
+    monkeypatch.setattr(
+        literacy,
+        "snapshot",
+        lambda: {
+            "source": "test",
+            "updated": "2026-11-11",
+            "countries": {
+                "AAA": [{"year": 2000, "value": 40}, {"year": 2016, "value": 70}],
+                "BBB": [{"year": 2015, "value": 60}],
+                "CCC": [{"year": 2027, "value": 90}],
+            },
+        },
+    )
+    fresh = literacy.context("AAA", year=2026)
+    assert fresh["eligible"] and fresh["weight"] == 0.15
+    assert fresh["change_pp"] == 30
+    assert literacy.context("BBB", year=2026)["status"] == "stale"
+    assert literacy.context("CCC", year=2026)["status"] == "missing"
+    assert literacy.context("DDD", year=2026)["latest"] is None
+
+
+def test_literacy_blends_before_ranking_without_creating_districts(monkeypatch):
+    monkeypatch.setattr(heatmap, "economic_state", lambda con: {"a": 0.5, "b": 0.55, "c": 0.4})
+    monkeypatch.setattr(heatmap, "health_access", lambda con: {})
+    monkeypatch.setattr(heatmap, "relative_wealth", lambda con: {})
+    monkeypatch.setattr(literacy, "district_ranks", lambda con: {"a": 1, "b": 0, "no_local_data": 1})
+    # a = .575, b = .4675, c retains .4. Literacy reverses a/b before final ranking.
+    assert heatmap.economic_wellbeing(None) == {"a": 1, "b": 0.5, "c": 0}
+
+
+def test_snapshot_coverage_and_values():
+    data = literacy.snapshot()
+    assert len(data["countries"]) == 54
+    assert sum(len(v) >= 2 for v in data["countries"].values()) == 49
+    for series in data["countries"].values():
+        assert [p["year"] for p in series] == sorted({p["year"] for p in series})
+        assert all(0 <= p["value"] <= 100 for p in series)
+
+
+def test_country_rank_is_shared_by_districts(monkeypatch):
+    monkeypatch.setattr(literacy, "snapshot", lambda: {"countries": {"A": [], "B": [], "C": []}})
+    monkeypatch.setattr(
+        literacy, "context", lambda c: {"eligible": True, "latest": {"value": {"A": 30, "B": 60, "C": 90}[c]}}
+    )
+
+    class Connection:
+        def execute(self, sql):
+            return self
+
+        def fetchall(self):
+            return [("a1", "A"), ("a2", "A"), ("b", "B"), ("c", "C"), ("missing", "D")]
+
+    assert literacy.district_ranks(Connection()) == {"a1": 0, "a2": 0, "b": 0.5, "c": 1}
