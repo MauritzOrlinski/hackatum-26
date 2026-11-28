@@ -138,7 +138,7 @@ export function MapView({
         map.setLayerZoomRange("place_state", 6, 12);
       addHeatLayers(map, filterRef.current);
       setHeatLayerVisible(map, "activity", showActivityRef.current);
-      setHeatLayerVisible(map, "outcome", showOutcomeRef.current);
+      setHeatLayerVisible(map, "outcome", showOutcomeRef.current, filterRef.current.outcomeMode);
       addWaterPointLayers(map, filterRef.current.orgIds); // before the site layers, which draw on top
       addFinancialLayer(map);
       setFinancialVisible(map, showFinancialRef.current);
@@ -198,8 +198,8 @@ export function MapView({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (map) setHeatLayerVisible(map, "outcome", showOutcome);
-  }, [showOutcome]);
+    if (map) setHeatLayerVisible(map, "outcome", showOutcome, outcomeMode);
+  }, [showOutcome, outcomeMode]);
 
   useEffect(() => {
     const map = mapRef.current;

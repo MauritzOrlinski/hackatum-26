@@ -55,3 +55,32 @@ def test_country_rank_is_shared_by_districts(monkeypatch):
             return [("a1", "A"), ("a2", "A"), ("b", "B"), ("c", "C"), ("missing", "D")]
 
     assert literacy.district_ranks(Connection()) == {"a1": 0, "a2": 0, "b": 0.5, "c": 1}
+
+
+def test_literacy_map_preserves_rates_and_marks_stale_data(monkeypatch):
+    import json
+
+    monkeypatch.setattr(
+        literacy,
+        "context",
+        lambda country: {
+            "eligible": country == "A",
+            "latest": {"value": 73.5, "year": 2022 if country == "A" else 1990},
+            "status": "included" if country == "A" else "stale",
+        },
+    )
+
+    class Connection:
+        def execute(self, sql):
+            assert "level = 1" in sql
+            return self
+
+        def fetchall(self):
+            geometry = '{"type":"Polygon","coordinates":[]}'
+            return [("A", geometry), ("B", geometry)]
+
+    features = json.loads(heatmap.outcome_geojson(Connection(), mode="literacy"))["features"]
+    assert features[0]["properties"]["value"] == 73.5
+    assert features[0]["properties"]["year"] == 2022
+    assert features[1]["properties"]["value"] is None
+    assert features[1]["properties"]["status"] == "stale"

@@ -17,13 +17,18 @@ const OUTCOME: Record<
     title: "Improvement since 2016–20",
     ends: ["median", "most improved"],
   },
+  literacy: {
+    tab: "Literacy",
+    title: "National adult literacy",
+    ends: ["0%", "100%"],
+  },
   wellbeing: {
     tab: "Wellbeing",
     title: "Wellbeing & opportunity",
     ends: ["median", "best off"],
   },
 };
-const MODES: OutcomeMode[] = ["change", "wellbeing"];
+const MODES: OutcomeMode[] = ["change", "wellbeing", "literacy"];
 
 interface Props {
   showActivity: boolean;
@@ -85,6 +90,7 @@ export function MapLegend({
           <div>
             <HeatLayerRow
               layer="outcome"
+              literacy={outcomeMode === "literacy"}
               title={OUTCOME[outcomeMode].title}
               ends={OUTCOME[outcomeMode].ends}
               checked={showOutcome}
@@ -101,7 +107,10 @@ export function MapLegend({
                     key={mode}
                     type="button"
                     aria-pressed={outcomeMode === mode}
-                    onClick={() => onOutcomeMode(mode)}
+                    onClick={() => {
+                      onOutcomeMode(mode);
+                      if (mode === "literacy") onShowActivity(false);
+                    }}
                     className={`flex-1 rounded-md py-1 font-medium transition-colors ${
                       outcomeMode === mode
                         ? "bg-ink text-surface"
@@ -115,6 +124,13 @@ export function MapLegend({
             )}
           </div>
 
+          {showOutcome && outcomeMode === "literacy" && (
+            <p className="text-subtle">
+              Adults aged 15+ who can read and write. Latest national observation
+              within ten years; years differ by country. Grey means missing or stale
+              data. Click a district for its year and history.
+            </p>
+          )}
           {showOutcome && outcomeMode === "wellbeing" && (
             <p className="text-subtle">
               Prototype: local economic and healthcare indicators, plus 15% national
@@ -179,12 +195,14 @@ export function MapLegend({
 
 /** Switch for one heat map, with its colour scale underneath. */
 function HeatLayerRow({
+  literacy = false,
   layer,
   title,
   ends,
   checked,
   onChange,
 }: {
+  literacy?: boolean;
   layer: HeatLayer;
   title: string;
   /** Labels under the left and right end of the scale. */
@@ -202,7 +220,9 @@ function HeatLayerRow({
           <div
             className="mt-2 h-1.5 rounded-full"
             style={{
-              background: `linear-gradient(to right, ${heatColor(layer, 0.1)}, ${heatColor(layer, 1)})`,
+              background: literacy
+                ? "linear-gradient(to right, #fff0cc, #ffad4a, #b94300)"
+                : `linear-gradient(to right, ${heatColor(layer, 0.1)}, ${heatColor(layer, 1)})`,
             }}
           />
           <div className="mt-1 flex justify-between text-subtle">

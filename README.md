@@ -454,3 +454,8 @@ New indicators are just new `indicator` values.
 - **Small sites and night lights.** A 1 km disc covers roughly 15 VIIRS
   pixels, and rural radiance is close to the sensor's noise floor, so single
   months are noisy.
+
+The **Literacy** map toggle shows fresh national adult literacy percentages on a fixed
+0–100% colour scale, using province polygons with the same value throughout each country.
+Grey marks missing or stale observations. Selecting Literacy turns off NGO activity; it
+can be re-enabled separately. Click a district for the observation year and history.

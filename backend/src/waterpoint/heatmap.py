@@ -41,7 +41,7 @@ OUTCOMES = {
     "forest": ("yearly forest loss, in percentage points of year-2000 forest", False),
     "energy": ("night lights, relative to where the district started (see light_change)", True),
 }
-MODES = ("change", "wellbeing")  # what the outcome layer shows
+MODES = ("change", "wellbeing", "literacy")  # what the outcome layer shows
 
 
 def ranks(values: dict[str, float]) -> dict[str, float]:
@@ -313,6 +313,8 @@ def outcome_geojson(con, sectors=None, mode: str = "change") -> str:
 
     Only points inside a district with a value are returned, each with the value as `w`.
     """
+    if mode == "literacy":
+        return literacy.map_geojson(con)
     sectors = _sectors(sectors)
 
     def build() -> str:

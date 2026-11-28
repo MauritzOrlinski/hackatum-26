@@ -61,7 +61,7 @@ const ORG_BOOST = 4;
 
 /** What the heat maps are limited to. */
 /** What the orange layer shows: improvement over time, or how well off a district is today. */
-export type OutcomeMode = "change" | "wellbeing";
+export type OutcomeMode = "change" | "wellbeing" | "literacy";
 
 export interface HeatFilter {
   sectors: MapSector[];
@@ -74,7 +74,7 @@ function dataUrl(layer: HeatLayer, filter: HeatFilter): string {
   const params = new URLSearchParams({ sectors: filter.sectors.join(",") });
   if (layer === "activity")
     for (const id of filter.orgIds) params.append("org", id);
-  else params.set("mode", filter.outcomeMode);
+  else params.set("mode", filter.outcomeMode === "literacy" ? "wellbeing" : filter.outcomeMode);
   return `/api/heatmap/${layer}?${params}`;
 }
 const MAX_ZOOM = DETAIL_FULL_ZOOM + 1;
@@ -82,6 +82,19 @@ const MAX_ZOOM = DETAIL_FULL_ZOOM + 1;
 /** Add both heat maps under the basemap's labels. Call inside map "load". */
 export function addHeatLayers(map: maplibregl.Map, filter: HeatFilter) {
   const firstLabel = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
+  map.addSource("literacy", {
+    type: "geojson",
+    data: "/api/heatmap/outcome?mode=literacy",
+  });
+  map.addLayer({
+    id: "literacy", type: "fill", source: "literacy",
+    layout: { visibility: "none" },
+    paint: {
+      "fill-color": ["case", ["==", ["get", "value"], null], "#59616b",
+        ["interpolate", ["linear"], ["get", "value"], 0, "#fff0cc", 50, "#ffad4a", 100, "#b94300"]],
+      "fill-opacity": 0.8,
+    },
+  }, firstLabel);
   // outcome first, so the activity is drawn over it
   for (const layer of ["outcome", "activity"] as const) {
     const style = HEAT_STYLE[layer];
@@ -153,11 +166,14 @@ export function setHeatLayerVisible(
   map: maplibregl.Map,
   layer: HeatLayer,
   visible: boolean,
+  mode: OutcomeMode = "change",
 ) {
+  if (layer === "outcome" && map.getLayer("literacy"))
+    map.setLayoutProperty("literacy", "visibility", visible && mode === "literacy" ? "visible" : "none");
   if (map.getLayer(layerId(layer)))
     map.setLayoutProperty(
       layerId(layer),
       "visibility",
-      visible ? "visible" : "none",
+      visible && !(layer === "outcome" && mode === "literacy") ? "visible" : "none",
     );
 }
