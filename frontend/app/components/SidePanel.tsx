@@ -258,8 +258,9 @@ export function SidePanel({ pointId, sector, onClose }: Props) {
             ),
           )}
           <p className="text-xs text-gray-500">
-            Raw indicator series only. No before/after statistics are computed
-            in this phase.
+            Raw indicator series. The before/after estimate for forest and
+            electrification sites is on the page of the organisation behind
+            them, under "Organisations and their impact".
           </p>
         </div>
       )}

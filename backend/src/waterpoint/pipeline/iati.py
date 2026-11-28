@@ -80,8 +80,6 @@ def sector_of(dac_code: str) -> str:
         return "water"
     if dac_code.startswith("312") or dac_code == "41030":  # forestry, biodiversity
         return "forest"
-    if dac_code == "12262":  # malaria control
-        return "malaria"
     if dac_code[:2] == "23":  # energy generation, distribution, policy
         return "energy"
     return "other"

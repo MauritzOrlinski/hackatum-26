@@ -6,8 +6,9 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from waterpoint import config
+from waterpoint import config, impact
 from waterpoint.db import core as db
 from waterpoint.pipeline.run import INDICATORS
 from waterpoint.pipeline.wpdx import ORG_TYPE_SQL
@@ -194,12 +195,63 @@ def region_at(lon: float, lat: float) -> dict:
     }
 
 
+@router.get("/organisations")
+def organisations(
+    q: str = "",
+    sector: str | None = None,
+    country: str | None = None,
+    org_type: str | None = None,
+    measured: bool = False,
+    limit: int = Query(50, le=500),
+    offset: int = 0,
+) -> dict:
+    """Search the organisation directory, largest first.
+
+    `measured` keeps only organisations with a site that has a comparison ring.
+    """
+    with db.connect(read_only=True) as con:
+        orgs = impact.list_organisations(con)
+    needle = q.strip().lower()
+    hits = [
+        o
+        for o in orgs
+        if (not needle or needle in o["name"].lower())
+        and (not sector or sector in o["sectors"])
+        and (not country or country in o["countries"])
+        and (not org_type or o["org_type"] == org_type)
+        and (not measured or o["measured_sites"] > 0)
+    ]
+    return {"total": len(hits), "organisations": hits[offset : offset + limit]}
+
+
+@router.get("/organisations/{org_id:path}")
+def organisation(org_id: str) -> dict:
+    """What one organisation does, and what the data says about it (see waterpoint/impact.py)."""
+    with db.connect(read_only=True) as con:
+        profile = impact.organisation_profile(con, org_id)
+    if profile is None:
+        raise HTTPException(404, f"no organisation {org_id!r}")
+    return profile
+
+
 # The API answers at the root (dev: Vite proxies /api/* here) and under /api,
 # which is what the frontend calls when this app also serves it in production.
 app.include_router(router)
 app.include_router(router, prefix="/api")
 
+
 # Production: serve the built frontend (frontend/build/client) from the same
-# process. Mounted last so API routes win.
+# process. Mounted last so API routes win. Paths that are not files (/ngos, say)
+# get index.html, because the frontend does its own routing.
+class Frontend(StaticFiles):
+    async def get_response(self, path, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as e:
+            if e.status_code != 404:
+                raise
+            return await super().get_response("index.html", scope)
+
+
 if config.FRONTEND_DIST.is_dir():
-    app.mount("/", StaticFiles(directory=config.FRONTEND_DIST, html=True), name="frontend")
+    app.mount("/", Frontend(directory=config.FRONTEND_DIST, html=True), name="frontend")

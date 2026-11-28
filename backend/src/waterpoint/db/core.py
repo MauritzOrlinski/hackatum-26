@@ -103,8 +103,8 @@ CREATE TABLE IF NOT EXISTS organisation (
 -- activity becomes one row per sector and reported location.
 CREATE TABLE IF NOT EXISTS intervention (
     id                 TEXT PRIMARY KEY,
-    sector             TEXT NOT NULL,   -- 'water' | 'forest' | 'malaria' | 'energy' | 'other'
-    source             TEXT NOT NULL,   -- 'iati' | 'amf' | ...
+    sector             TEXT NOT NULL,   -- 'water' | 'forest' | 'energy' | 'other'
+    source             TEXT NOT NULL,   -- 'iati' | 'wpdx' | ...
     source_id          TEXT NOT NULL,   -- id in the source (e.g. iati-identifier)
     title              TEXT,
     organisation_id    TEXT,            -- who carried it out (implementer if known, else reporter)
@@ -150,25 +150,6 @@ CREATE TABLE IF NOT EXISTS region_indicator (
     source       TEXT NOT NULL,
     computed_at  TIMESTAMP NOT NULL,
     PRIMARY KEY (region_id, indicator, period_start)
-);
-
--- Measurements that are not ours to compute: a survey at a place and date, or a
--- survey estimate for a named area. `area_name` is the source's own area label
--- when there are no coordinates (DHS survey regions differ from our regions).
-CREATE TABLE IF NOT EXISTS observation (
-    id           TEXT PRIMARY KEY,
-    indicator    TEXT NOT NULL,
-    country      TEXT NOT NULL,        -- ISO3
-    lat          DOUBLE,
-    lon          DOUBLE,
-    area_name    TEXT,
-    period_start DATE NOT NULL,
-    period_end   DATE NOT NULL,
-    value        DOUBLE,
-    sample_size  DOUBLE,
-    region_id    TEXT,                 -- level-2 region containing the point, if any
-    source       TEXT NOT NULL,
-    meta         JSON
 );
 
 -- Who shares a region's outcome in a sector, and with what weight.

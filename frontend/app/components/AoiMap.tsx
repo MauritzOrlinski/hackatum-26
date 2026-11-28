@@ -40,6 +40,7 @@ export function AoiMap({
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const selectedAtMount = useRef(selectedPointId);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const onMapClickRef = useRef(onMapClick);
@@ -168,7 +169,7 @@ export function AoiMap({
         map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
       }
 
-      if (sites.length) {
+      if (sites.length && !selectedAtMount.current) {
         const bounds = new maplibregl.LngLatBounds();
         sites.forEach((f) =>
           bounds.extend([f.properties.lon, f.properties.lat]),
@@ -203,14 +204,23 @@ export function AoiMap({
         f.properties.kind === "site",
     );
     if (!site) return;
-    const { lon, lat } = site.properties;
-    const dLat = 5.5 / 111; // a little more than the 5 km control radius
-    const dLon = dLat / Math.cos((lat * Math.PI) / 180);
+    // The comparison ring encloses the site; fit the view to its outer boundary.
+    // (Forest projects are far larger than the 5 km ring of a well.)
+    const ring =
+      aois.features.find(
+        (f) =>
+          f.properties.parent_point_id === selectedPointId &&
+          f.properties.kind === "control",
+      ) ?? site;
+    const bounds = new maplibregl.LngLatBounds();
+    const polygons =
+      ring.geometry.type === "Polygon"
+        ? [ring.geometry.coordinates]
+        : ring.geometry.coordinates;
+    for (const polygon of polygons)
+      for (const [x, y] of polygon[0]) bounds.extend([x, y]);
     map.fitBounds(
-      [
-        [lon - dLon, lat - dLat],
-        [lon + dLon, lat + dLat],
-      ],
+      bounds,
       // keep the AOI clear of the side panel (max-w-md = 448 px) on wide screens
       {
         padding: {

@@ -1,15 +1,9 @@
 import { useEffect, useState } from "react";
 
-import { fetchRegionAt, type RegionSummary } from "~/lib/api";
+import { Link } from "react-router";
 
-const SECTOR_LABEL: Record<string, string> = {
-  water: "Water",
-  forest: "Forest and conservation",
-  energy: "Energy",
-  malaria: "Malaria",
-  other: "Other sectors",
-};
-const SECTOR_ORDER = ["water", "forest", "energy", "malaria", "other"];
+import { fetchRegionAt, organisationPath, type RegionSummary } from "~/lib/api";
+import { SECTOR_LABEL, SECTOR_ORDER } from "~/lib/labels";
 
 /** District indicators shown as a small table: label, unit, decimals, and which years to show. */
 const INDICATORS: {
@@ -17,27 +11,12 @@ const INDICATORS: {
   label: string;
   unit: string;
   decimals: number;
-  modelled?: boolean;
 }[] = [
   { id: "population", label: "Population", unit: "", decimals: 0 },
   { id: "forest_loss_ha", label: "Forest loss", unit: "ha", decimals: 0 },
   { id: "ntl_mean", label: "Night lights", unit: "nW/cm²/sr", decimals: 2 },
   { id: "ndvi_mean", label: "Greenness (NDVI)", unit: "", decimals: 2 },
   { id: "rain_mm", label: "Rainfall", unit: "mm", decimals: 0 },
-  {
-    id: "pfpr",
-    label: "Malaria parasite rate",
-    unit: "",
-    decimals: 3,
-    modelled: true,
-  },
-  {
-    id: "itn_use",
-    label: "Net use among people with a net",
-    unit: "",
-    decimals: 2,
-    modelled: true,
-  },
 ];
 const YEARS = [2015, 2020, 2025];
 const MAX_ORGS = 6;
@@ -128,9 +107,6 @@ export function RegionPanel({ lon, lat, onClose }: Props) {
                       {ind.unit ? (
                         <span className="text-gray-500"> ({ind.unit})</span>
                       ) : null}
-                      {ind.modelled ? (
-                        <span className="text-gray-500"> *</span>
-                      ) : null}
                     </td>
                     {YEARS.map((y) => {
                       const v = valueIn(ind.id, y);
@@ -150,13 +126,14 @@ export function RegionPanel({ lon, lat, onClose }: Props) {
               </tbody>
             </table>
             <p className="mt-1 text-xs text-gray-500">
-              * Modelled estimates (Malaria Atlas Project) that use net coverage
-              as an input. Population ends in 2020.
+              Population ends in 2020.
             </p>
             {valueIn("rwi", 2021) !== null && (
               <p className="mt-2 text-xs text-gray-600">
-                Relative wealth index: <strong>{valueIn("rwi", 2021)!.toFixed(2)}</strong> (0 is the
-                country average; a single snapshot from Meta, not comparable between countries).
+                Relative wealth index:{" "}
+                <strong>{valueIn("rwi", 2021)!.toFixed(2)}</strong> (0 is the
+                country average; a single snapshot from Meta, not comparable
+                between countries).
               </p>
             )}
           </section>
@@ -200,7 +177,12 @@ export function RegionPanel({ lon, lat, onClose }: Props) {
                           className="border-b border-gray-100"
                         >
                           <td className="py-1 pr-2">
-                            {o.name ?? o.organisation_id}
+                            <Link
+                              to={organisationPath(o.organisation_id)}
+                              className="text-site hover:underline"
+                            >
+                              {o.name ?? o.organisation_id}
+                            </Link>
                             {o.org_type ? (
                               <span className="text-gray-500">
                                 {" "}

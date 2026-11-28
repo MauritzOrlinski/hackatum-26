@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link, useSearchParams } from "react-router";
 
 import { AoiMap } from "~/components/AoiMap";
 import { RegionPanel } from "~/components/RegionPanel";
@@ -17,7 +18,9 @@ export async function clientLoader() {
 
 export default function Home({ loaderData }: Route.ComponentProps) {
   const { aois } = loaderData;
-  const [selected, setSelected] = useState<string | null>(null);
+  // /?site=<id> opens a site directly (links from the organisation pages)
+  const [params] = useSearchParams();
+  const [selected, setSelected] = useState<string | null>(params.get("site"));
   const [showWaterPoints, setShowWaterPoints] = useState(true);
   const [ngoOnly, setNgoOnly] = useState(false);
   const [district, setDistrict] = useState<{ lon: number; lat: number } | null>(
@@ -40,6 +43,13 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           setDistrict({ lon, lat });
         }}
       />
+
+      <Link
+        to="/ngos"
+        className="absolute left-14 top-2.5 z-10 rounded bg-white/95 px-3 py-2 text-sm font-medium text-site shadow hover:underline"
+      >
+        Organisations and their impact →
+      </Link>
 
       <div className="absolute bottom-8 left-3 z-10 rounded bg-white/95 px-3 py-2 text-xs shadow">
         <div className="flex items-center gap-2">

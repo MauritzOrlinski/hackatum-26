@@ -27,7 +27,7 @@ def row(**values) -> dict:
 
 def test_sector_mapping():
     assert [iati.sector_of(c) for c in ("14031", "140", "31220", "41030", "12262", "23230", "11220")] == [
-        "water", "water", "forest", "forest", "malaria", "energy", "other",
+        "water", "water", "forest", "forest", "other", "energy", "other",
     ]  # fmt: skip
 
 
@@ -107,10 +107,10 @@ def test_rows_per_sector_and_location_with_budget_shared_out():
 
 
 def test_activity_without_location_is_one_country_level_row():
-    act = iati.parse_activity(row(recipient_country_code="UG", sector_code="12262"), "UG")
+    act = iati.parse_activity(row(recipient_country_code="UG", sector_code="23230"), "UG")
     interventions, _, _ = iati.build_rows([act], {}, "UG", "UGA")
     assert [(i["sector"], i["location_precision"], i["lat"]) for i in interventions] == [
-        ("malaria", "country", None)
+        ("energy", "country", None)
     ]
 
 

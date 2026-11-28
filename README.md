@@ -112,8 +112,8 @@ and are stored as reported.
 
 ## Other sectors and organisations
 
-Beyond water points the database holds forest projects, malaria net
-distributions and electrification sites for Uganda, Kenya, Tanzania, Rwanda and
+Beyond water points the database holds forest projects
+and electrification sites for Uganda, Kenya, Tanzania, Rwanda and
 Ethiopia, a directory of organisations from IATI, and yearly indicators for
 every district. All sources are open and need no login.
 
@@ -122,7 +122,6 @@ cd backend
 uv run pipeline load-regions      # district and province boundaries (geoBoundaries)
 uv run pipeline load-iati         # aid activities: who works where, in which sector
 uv run pipeline load-forest       # forest carbon projects, with boundaries where published
-uv run pipeline load-malaria      # AMF net distributions, malaria surveys, modelled maps per district
 uv run pipeline load-energy       # mini-grids and small power plants
 uv run pipeline load-wealth       # Meta's Relative Wealth Index per district (context)
 uv run pipeline compute-regions --indicator all                       # district indicators, ~1 h
@@ -133,7 +132,7 @@ uv run pipeline compute --indicator ntl --aoi sector:energy --workers 3
 
 Tables: `region`, `organisation`, `intervention` (one row per activity, sector
 and place, from any source), `intervention_org`, `intervention_area`,
-`region_indicator`, `observation`. The view `region_sector_org` shares a
+`region_indicator`. The view `region_sector_org` shares a
 district's outcome between the organisations with located activities there: by
 reported budget when all of them report one, otherwise equally. It is a sharing
 rule, not attribution.
@@ -165,6 +164,22 @@ The Vite dev server proxies `/api/*` to the backend.
 | `GET /water-points` | all WPDx points as slim GeoJSON (id, `status_id`, `install_year`), gzip-compressed |
 | `GET /regions/at?lon=&lat=` | the district at a point: yearly indicators and organisations with shares |
 | `GET /water-points/{wpdx_id}` | details of one water point (URL-encode the `+` in the id) |
+| `GET /organisations?q=&sector=&country=&org_type=&measured=` | organisation directory, largest first |
+| `GET /organisations/{id}` | one organisation: projects, counted outputs and effect estimates with a verdict |
+
+### Organisation pages
+
+`/ngos` lists the organisations, `/ngo?id=…` shows one. The numbers come from
+`backend/src/waterpoint/impact.py`, which documents the method. In short:
+
+- **Counted** outputs come from registries (water points, project area).
+- **Site estimates** are the change at a site relative to its comparison ring, after the
+  start compared with before, over calendar years.
+- **District estimates** are the change in a district around the organisation's first start
+  there, minus the average change of all districts in the country.
+
+Each estimate has a 95 % interval and a verdict: *evidence found*, *inconclusive* or
+*no evidence*. They are observational and prove no causation.
 
 Tests: `cd backend && uv run pytest` (network is mocked).
 

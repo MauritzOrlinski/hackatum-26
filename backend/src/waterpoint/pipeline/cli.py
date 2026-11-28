@@ -119,19 +119,6 @@ def load_forest(
     )
 
 
-@app.command("load-malaria")
-def load_malaria(
-    refresh: bool = typer.Option(False, help="Download again instead of using the cached copy"),
-) -> None:
-    """Load net distributions (AMF), survey observations (MAP, DHS) and modelled malaria maps per district."""
-    from waterpoint.pipeline import malaria
-
-    malaria.load_amf(refresh, echo=typer.echo)
-    malaria.load_survey_points(echo=typer.echo, refresh=refresh)
-    malaria.load_dhs(echo=typer.echo, refresh=refresh)
-    malaria.load_map_rasters(refresh=refresh, echo=typer.echo)
-
-
 @app.command("load-energy")
 def load_energy(
     refresh: bool = typer.Option(False, help="Download again instead of using the cached copy"),

@@ -110,3 +110,113 @@ export interface RegionSummary {
 
 export const fetchRegionAt = (lon: number, lat: number) =>
   get<RegionSummary>(`/regions/at?lon=${lon}&lat=${lat}`);
+
+export interface OrganisationRow {
+  id: string;
+  name: string;
+  org_type: string | null;
+  /** Activities and registry sites the organisation is named on, without water points. */
+  activities: number;
+  water_points: number;
+  /** Sites with a comparison ring and computed indicators. */
+  measured_sites: number;
+  sectors: string[];
+  countries: string[];
+}
+
+export interface OrganisationFilter {
+  q?: string;
+  sector?: string;
+  country?: string;
+  org_type?: string;
+  measured?: boolean;
+  limit?: number;
+}
+
+export const fetchOrganisations = (f: OrganisationFilter) => {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) if (v) params.set(k, String(v));
+  return get<{ total: number; organisations: OrganisationRow[] }>(`/organisations?${params}`);
+};
+
+/** "reported" is a registry count; the other three are verdicts on an estimate. */
+export type Evidence = "reported" | "evidence found" | "inconclusive" | "no evidence";
+
+export interface SiteEstimate {
+  site_id: string;
+  name: string;
+  start_year: number;
+  value: number;
+  low: number | null;
+  high: number | null;
+  years_before: number;
+  years_after: number;
+  evidence: Evidence;
+}
+
+export interface Estimate {
+  sector: string;
+  /** output: counted in a registry; site: against a comparison ring; district: against the country. */
+  level: "output" | "site" | "district";
+  metric: string;
+  value: number;
+  unit: string;
+  low: number | null;
+  high: number | null;
+  evidence: Evidence;
+  basis: string;
+  higher_is_better?: boolean;
+  n?: number;
+  n_total?: number;
+  sites?: SiteEstimate[];
+}
+
+export interface OrganisationProfile {
+  organisation: {
+    id: string;
+    name: string;
+    org_type: string | null;
+    source: string;
+    same_name: { id: string; name: string }[];
+  };
+  summary: {
+    activities: number;
+    water_points: number;
+    sectors: string[];
+    countries: string[];
+    districts: number;
+    budget_usd: number | null;
+    activities_with_budget: number;
+    first_year: number | null;
+    last_year: number | null;
+  };
+  estimates: Estimate[];
+  projects: {
+    source: string;
+    source_id: string;
+    title: string | null;
+    sectors: string[];
+    countries: string[];
+    start_date: string | null;
+    end_date: string | null;
+    budget_usd: number | null;
+    districts: number;
+    roles: string;
+    measured_site_id: string | null;
+  }[];
+  districts: {
+    sector: string;
+    region_id: string;
+    name: string;
+    country: string;
+    activities: number;
+    share: number;
+    share_method: "budget" | "equal";
+  }[];
+}
+
+// Organisation ids can contain slashes; the backend route takes the rest of the path.
+export const fetchOrganisation = (id: string) =>
+  get<OrganisationProfile>(`/organisations/${id.split("/").map(encodeURIComponent).join("/")}`);
+
+export const organisationPath = (id: string) => `/ngo?id=${encodeURIComponent(id)}`;
