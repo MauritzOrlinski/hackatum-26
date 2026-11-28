@@ -11,6 +11,7 @@ import type { AoiCollection, MapSector } from "~/lib/api";
 import {
   type OutcomeMode,
   addHeatLayers,
+  fetchHeat,
   setHeatFilter,
   setHeatLayerVisible,
 } from "./heatLayers";
@@ -111,6 +112,8 @@ export function MapView({
 
   useEffect(() => {
     if (!container.current) return;
+    // asked for first: the data travels while the map and its basemap load
+    const heat = fetchHeat(filterRef.current);
     const map = new maplibregl.Map({
       container: container.current,
       style: BASEMAP,
@@ -137,11 +140,13 @@ export function MapView({
       "bottom-right",
     );
 
-    map.on("load", () => {
+    // Our layers go in as soon as the basemap's style is known. Waiting for "load" would
+    // mean waiting for all of its tiles, which take several seconds.
+    map.once("style.load", () => {
       // the dark basemap names every province, which clutters the view of a continent
       if (map.getLayer("place_state"))
         map.setLayerZoomRange("place_state", 6, 12);
-      addHeatLayers(map, filterRef.current);
+      addHeatLayers(map, filterRef.current, heat);
       setHeatLayerVisible(map, "activity", showActivityRef.current);
       setHeatLayerVisible(map, "outcome", showOutcomeRef.current);
       addWaterPointLayers(map, filterRef.current.orgIds); // before the site layers, which draw on top

@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Body, FastAPI, HTTPException, Query, Request, Response
@@ -19,7 +20,18 @@ from waterpoint.pipeline.wpdx import ORG_TYPE_SQL
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
+    threading.Thread(target=_warm_up, daemon=True).start()
     yield
+
+
+def _warm_up() -> None:
+    """Build what the map asks for first, so that the first visitor does not wait for it."""
+    try:
+        with db.connect(read_only=True) as con:
+            heatmap.activity_geojson(con)
+            heatmap.outcome_geojson(con)
+    except Exception:  # noqa: BLE001, S110  start-up must not depend on it; the first request builds it instead
+        pass
 
 
 app = FastAPI(title="NGeo", lifespan=lifespan)
@@ -399,7 +411,10 @@ app.include_router(router, prefix="/api")
 class Frontend(StaticFiles):
     async def get_response(self, path, scope):
         try:
-            return await super().get_response(path, scope)
+            response = await super().get_response(path, scope)
+            if path.startswith("assets/"):  # file names carry a hash of their content
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            return response
         except StarletteHTTPException as e:
             if e.status_code != 404:
                 raise

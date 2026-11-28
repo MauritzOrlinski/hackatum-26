@@ -23,7 +23,7 @@ from waterpoint import impact
 SECTORS = ("water", "forest", "energy")  # sectors with a measured outcome
 ACTIVITY_SECTORS = (*SECTORS, "other")  # the activity layer also knows everything else
 ACTIVITY_CELL_DEG = 0.1  # about 11 km
-OUTCOME_CELL_DEG = 0.2  # outcomes are per district, a finer grid would add nothing
+OUTCOME_CELL_DEG = 0.3  # outcomes are per district and blurred on the map; a finer grid only adds weight
 AFRICA_BBOX = (-18.0, -35.0, 52.0, 38.0)  # west, south, east, north
 MIN_DISTRICTS = 3  # fewer districts with a value than this cannot be ranked
 MIN_WATER_POINTS = 10  # visits with a known status in each window, for a share to mean something
