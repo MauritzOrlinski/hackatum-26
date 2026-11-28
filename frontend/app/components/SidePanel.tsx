@@ -6,12 +6,27 @@ import {
   fetchTimeseries,
   fetchWaterPoint,
   type Indicator,
+  type Sector,
   type Timeseries,
   type WaterPointDetail,
 } from "~/lib/api";
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const monthYear = (iso: string) => `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+const monthYear = (iso: string) =>
+  `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
 
 type Period = "season" | "year" | "month";
 
@@ -21,7 +36,7 @@ const PERIOD_LABEL: Record<Period, (start: string, end: string) => string> = {
   month: (s) => monthYear(s),
 };
 
-const GROUPS = ["Vegetation", "Settlement", "Context"] as const;
+const GROUPS = ["Forest", "Vegetation", "Settlement", "Context"] as const;
 
 interface ChartSpec {
   indicator: Indicator;
@@ -31,10 +46,32 @@ interface ChartSpec {
   unit: string;
   decimals: number;
   period: Period;
+  /** Sectors whose sites show this chart; charts are only fetched for these. */
+  sectors: Sector[];
 }
 
 /** One chart per indicator, in display order. Each has its own y-axis. */
 const CHARTS: ChartSpec[] = [
+  {
+    indicator: "forest_loss_pct",
+    group: "Forest",
+    title: "Forest loss",
+    note: "Share of the area's year-2000 forest lost in each year, in % (Hansen, 30 m). Lower is better.",
+    unit: "%",
+    decimals: 2,
+    period: "year",
+    sectors: ["forest"],
+  },
+  {
+    indicator: "dw_trees",
+    group: "Forest",
+    title: "Tree cover share",
+    note: "Mean probability that a pixel is tree-covered, per year (Dynamic World, 10 m). Shows regrowth.",
+    unit: "",
+    decimals: 3,
+    period: "year",
+    sectors: ["forest"],
+  },
   {
     indicator: "ndvi_dry",
     group: "Vegetation",
@@ -43,6 +80,7 @@ const CHARTS: ChartSpec[] = [
     unit: "",
     decimals: 2,
     period: "season",
+    sectors: ["water"],
   },
   {
     indicator: "ndvi_dry_modis",
@@ -52,6 +90,7 @@ const CHARTS: ChartSpec[] = [
     unit: "",
     decimals: 2,
     period: "season",
+    sectors: ["water"],
   },
   {
     indicator: "dw_crops_dry",
@@ -61,6 +100,7 @@ const CHARTS: ChartSpec[] = [
     unit: "",
     decimals: 3,
     period: "season",
+    sectors: ["water"],
   },
   {
     indicator: "buildings",
@@ -70,6 +110,7 @@ const CHARTS: ChartSpec[] = [
     unit: "per km²",
     decimals: 0,
     period: "year",
+    sectors: ["water"],
   },
   {
     indicator: "dw_built",
@@ -79,6 +120,7 @@ const CHARTS: ChartSpec[] = [
     unit: "",
     decimals: 3,
     period: "year",
+    sectors: ["water"],
   },
   {
     indicator: "ntl",
@@ -88,6 +130,7 @@ const CHARTS: ChartSpec[] = [
     unit: "nW/cm²/sr",
     decimals: 2,
     period: "month",
+    sectors: ["water", "energy"],
   },
   {
     indicator: "rain",
@@ -97,37 +140,49 @@ const CHARTS: ChartSpec[] = [
     unit: "mm",
     decimals: 0,
     period: "year",
+    sectors: ["water"],
   },
 ];
 
 interface Props {
   pointId: string;
+  sector: Sector;
   onClose: () => void;
 }
 
 type State =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; series: Timeseries[]; waterPoint: WaterPointDetail | null };
+  | {
+      status: "ready";
+      series: Timeseries[];
+      waterPoint: WaterPointDetail | null;
+    };
 
-export function SidePanel({ pointId, onClose }: Props) {
+export function SidePanel({ pointId, sector, onClose }: Props) {
+  const charts = CHARTS.filter((c) => c.sectors.includes(sector));
   const [state, setState] = useState<State>({ status: "loading" });
 
   useEffect(() => {
     let cancelled = false;
     setState({ status: "loading" });
     Promise.all([
-      Promise.all(CHARTS.map((c) => fetchTimeseries(pointId, c.indicator))),
-      fetchWaterPoint(pointId).catch(() => null), // only real WPDx points have a record
+      Promise.all(charts.map((c) => fetchTimeseries(pointId, c.indicator))),
+      // only water sites can have a WPDx record (and the hand-made test sites have none)
+      sector === "water" ? fetchWaterPoint(pointId).catch(() => null) : null,
     ])
       .then(
-        ([series, waterPoint]) => !cancelled && setState({ status: "ready", series, waterPoint }),
+        ([series, waterPoint]) =>
+          !cancelled && setState({ status: "ready", series, waterPoint }),
       )
-      .catch((e: Error) => !cancelled && setState({ status: "error", message: e.message }));
+      .catch(
+        (e: Error) =>
+          !cancelled && setState({ status: "error", message: e.message }),
+      );
     return () => {
       cancelled = true;
     };
-  }, [pointId]);
+  }, [pointId, sector]);
 
   const info = state.status === "ready" ? state.series[0] : null;
 
@@ -141,7 +196,7 @@ export function SidePanel({ pointId, onClose }: Props) {
           <p className="text-sm text-gray-600">
             {pointId}
             {info?.install_date
-              ? ` · installed ${
+              ? ` · ${sector === "water" ? "installed" : "started"} ${
                   info.install_date_precision === "year"
                     ? info.install_date.slice(0, 4)
                     : info.install_date
@@ -159,36 +214,52 @@ export function SidePanel({ pointId, onClose }: Props) {
         </button>
       </header>
 
-      {state.status === "loading" && <p className="p-4 text-sm text-gray-600">Loading…</p>}
-      {state.status === "error" && <p className="p-4 text-sm text-red-700">{state.message}</p>}
+      {state.status === "loading" && (
+        <p className="p-4 text-sm text-gray-600">Loading…</p>
+      )}
+      {state.status === "error" && (
+        <p className="p-4 text-sm text-red-700">{state.message}</p>
+      )}
       {state.status === "ready" && (
         <div className="space-y-6 p-4">
           {state.waterPoint && <WaterPointSummary wp={state.waterPoint} />}
-          {GROUPS.map((group) => (
-            <div key={group} className="space-y-5">
-              <h2 className="border-b border-gray-200 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
-                {group}
-              </h2>
-              {CHARTS.map((chart, i) =>
-                chart.group !== group ? null : (
-                  <section key={chart.indicator}>
-                    <h3 className="font-medium">{chart.title}</h3>
-                    <p className="mb-2 text-xs text-gray-600">{chart.note}</p>
-                    <SeriesChart
-                      data={state.series[i]}
-                      unit={chart.unit}
-                      decimals={chart.decimals}
-                      showDots={chart.period !== "month"}
-                      periodLabel={PERIOD_LABEL[chart.period]}
-                      emptyHint={`No values yet. Run: uv run pipeline compute --indicator ${chart.indicator} --aoi all`}
-                    />
-                  </section>
-                ),
-              )}
-            </div>
-          ))}
+          {GROUPS.filter((g) => charts.some((c) => c.group === g)).map(
+            (group) => (
+              <div key={group} className="space-y-5">
+                <h2 className="border-b border-gray-200 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                  {group}
+                </h2>
+                {charts.map((chart, i) =>
+                  chart.group !== group ? null : (
+                    <section key={chart.indicator}>
+                      <h3 className="font-medium">{chart.title}</h3>
+                      <p className="mb-2 text-xs text-gray-600">{chart.note}</p>
+                      <SeriesChart
+                        data={state.series[i]}
+                        unit={chart.unit}
+                        decimals={chart.decimals}
+                        showDots={chart.period !== "month"}
+                        periodLabel={PERIOD_LABEL[chart.period]}
+                        siteLabel={
+                          sector === "forest" ? "Project area" : undefined
+                        }
+                        controlLabel={
+                          sector === "forest"
+                            ? "Ring 1–5 km outside"
+                            : undefined
+                        }
+                        startWord={sector === "water" ? "Installed" : "Started"}
+                        emptyHint={`No values yet. Run: uv run pipeline compute --indicator ${chart.indicator} --aoi all`}
+                      />
+                    </section>
+                  ),
+                )}
+              </div>
+            ),
+          )}
           <p className="text-xs text-gray-500">
-            Raw indicator series only. No before/after statistics are computed in this phase.
+            Raw indicator series only. No before/after statistics are computed
+            in this phase.
           </p>
         </div>
       )}

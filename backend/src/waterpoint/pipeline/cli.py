@@ -41,6 +41,7 @@ def load_wpdx(
     else:
         n = wpdx.load_wpdx(country, refresh)
     typer.echo(f"loaded {n} water points for {country} into {config.DB_PATH}")
+    wpdx.water_points_to_interventions(echo=typer.echo)
 
 
 @app.command("add-water-points")

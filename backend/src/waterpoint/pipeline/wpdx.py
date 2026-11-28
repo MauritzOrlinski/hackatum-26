@@ -156,6 +156,60 @@ def load_all(refresh: bool = False, echo=print) -> int:
     return total
 
 
+def water_points_to_interventions(countries: list[str] | None = None, echo=print) -> int:
+    """Copy WPDx water points into `intervention` (sector 'water') so that water is
+    traceable to organisations the same way as the other sectors.
+
+    The organisation is the installer when one is named, otherwise the
+    reporting organisation (`org_role` says which). `meta.org_type` is the
+    rule-based government / ngo guess (see ORG_TYPE_SQL).
+    """
+    from waterpoint.pipeline.regions import COUNTRIES
+
+    names = {"Uganda": "UGA", "Kenya": "KEN", "Tanzania": "TZA", "Rwanda": "RWA", "Ethiopia": "ETH"}
+    wanted = [n for n, iso3 in names.items() if iso3 in (countries or list(COUNTRIES))]
+    unusable = _sql_list(UNINFORMATIVE_INSTALLERS)
+    db.init_db()
+    with db.connect() as con:
+        con.execute("DELETE FROM intervention WHERE source = 'wpdx'")
+        con.execute(
+            f"""CREATE OR REPLACE TEMP TABLE wp AS
+                SELECT w.*, {ORG_TYPE_SQL} AS org_type_guess,
+                       installer IS NOT NULL AND lower(installer) NOT IN {unusable} AS has_installer,
+                       CASE country {" ".join(f"WHEN '{n}' THEN '{i}'" for n, i in names.items())} END AS iso3
+                FROM water_point w WHERE list_contains(?, country)""",
+            [wanted],
+        )
+        con.execute(
+            """CREATE OR REPLACE TEMP TABLE wp_org AS
+               SELECT *, 'name:' || left(trim(regexp_replace(lower(
+                          CASE WHEN has_installer THEN installer ELSE source END), '[^a-z0-9]+', ' ', 'g')), 80) AS oid,
+                      CASE WHEN has_installer THEN installer ELSE source END AS org_name
+               FROM wp"""
+        )
+        con.execute(
+            """INSERT OR IGNORE INTO organisation
+               SELECT oid, any_value(org_name), mode(org_type_guess), NULL, 'wpdx' FROM wp_org GROUP BY oid"""
+        )
+        con.execute(
+            """INSERT INTO intervention
+               SELECT 'wpdx:' || wpdx_id, 'water', 'wpdx', wpdx_id,
+                      coalesce(water_tech_clean, water_source_clean, 'Water point'), oid,
+                      CASE WHEN has_installer THEN 'installer' ELSE 'reporter' END,
+                      iso3, lat, lon, concat_ws(', ', adm3, adm2), 'point',
+                      (SELECT r.id FROM region r WHERE r.country = iso3 AND r.level = 2
+                          AND ST_Contains(r.geom, w.geom) LIMIT 1),
+                      CASE WHEN install_year BETWEEN 1900 AND 2026 THEN make_date(install_year, 7, 1) END,
+                      NULL, NULL,
+                      json_object('status_id', status_id, 'status_clean', status_clean,
+                                  'report_date', report_date, 'org_type', org_type_guess)
+               FROM wp_org w"""
+        )
+        n = con.execute("SELECT count(*) FROM intervention WHERE source = 'wpdx'").fetchone()[0]
+    echo(f"  {n} water points copied into intervention")
+    return n
+
+
 # --- network (mocked in tests) -------------------------------------------------
 
 

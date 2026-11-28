@@ -112,3 +112,16 @@ def test_activity_without_location_is_one_country_level_row():
     assert [(i["sector"], i["location_precision"], i["lat"]) for i in interventions] == [
         ("malaria", "country", None)
     ]
+
+
+def test_a_data_republisher_never_stands_in_as_the_organisation():
+    act = iati.parse_activity(
+        row(
+            recipient_country_code="UG",
+            **{"reporting-org": "AidData", "reporting-org-ref": "US-501c3-522318905"},
+        ),
+        "UG",
+    )
+    interventions, _, links = iati.build_rows([act], {}, "UG", "UGA")
+    assert interventions[0]["organisation_id"] is None
+    assert ("iati", "XM-1", "US-501c3-522318905", "reporting") in links  # still recorded as the publisher

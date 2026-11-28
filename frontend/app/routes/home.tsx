@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { AoiMap } from "~/components/AoiMap";
+import { RegionPanel } from "~/components/RegionPanel";
 import { SidePanel } from "~/components/SidePanel";
 import { HEAT_RAMP, WATER_STATUS } from "~/components/waterPointLayer";
 import { fetchAois } from "~/lib/api";
@@ -19,6 +20,9 @@ export default function Home({ loaderData }: Route.ComponentProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const [showWaterPoints, setShowWaterPoints] = useState(true);
   const [ngoOnly, setNgoOnly] = useState(false);
+  const [district, setDistrict] = useState<{ lon: number; lat: number } | null>(
+    null,
+  );
 
   return (
     <main className="relative h-screen w-screen overflow-hidden">
@@ -27,17 +31,24 @@ export default function Home({ loaderData }: Route.ComponentProps) {
         selectedPointId={selected}
         showWaterPoints={showWaterPoints}
         ngoOnly={ngoOnly}
-        onSelect={setSelected}
+        onSelect={(id) => {
+          setDistrict(null);
+          setSelected(id);
+        }}
+        onMapClick={(lon, lat) => {
+          setSelected(null);
+          setDistrict({ lon, lat });
+        }}
       />
 
       <div className="absolute bottom-8 left-3 z-10 rounded bg-white/95 px-3 py-2 text-xs shadow">
         <div className="flex items-center gap-2">
           <span className="inline-block h-3 w-3 rounded-full border-2 border-site bg-site/35" />
-          Site (1 km around the water point)
+          Analysed site (well, mini-grid or forest project)
         </div>
         <div className="mt-1 flex items-center gap-2">
           <span className="inline-block h-3 w-3 rounded-full border-2 border-dashed border-control" />
-          Control ring (2–5 km)
+          Its comparison ring
         </div>
         <label className="mt-2 flex items-center gap-2 border-t border-gray-200 pt-2 font-medium">
           <input
@@ -84,14 +95,35 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           </>
         )}
         {aois.features.length === 0 && (
-          <p className="mt-2 text-gray-600">No AOIs yet. Run: uv run pipeline load-aois</p>
+          <p className="mt-2 text-gray-600">
+            No AOIs yet. Run: uv run pipeline load-aois
+          </p>
         )}
         {aois.features.length > 0 && !selected && (
-          <p className="mt-2 text-gray-600">Click a blue site for time series. Zoom in to see single water points.</p>
+          <p className="mt-2 text-gray-600">
+            Click a blue site for time series. Click anywhere else for the
+            district. Zoom in to see single water points.
+          </p>
         )}
       </div>
 
-      {selected && <SidePanel pointId={selected} onClose={() => setSelected(null)} />}
+      {district && !selected && (
+        <RegionPanel
+          lon={district.lon}
+          lat={district.lat}
+          onClose={() => setDistrict(null)}
+        />
+      )}
+      {selected && (
+        <SidePanel
+          pointId={selected}
+          sector={
+            aois.features.find((f) => f.properties.parent_point_id === selected)
+              ?.properties.sector ?? "water"
+          }
+          onClose={() => setSelected(null)}
+        />
+      )}
     </main>
   );
 }

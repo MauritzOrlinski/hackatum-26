@@ -52,6 +52,7 @@ def aois() -> dict:
                     "install_date": a["install_date"],
                     "lon": a["meta"].get("lon"),
                     "lat": a["meta"].get("lat"),
+                    "sector": a["meta"].get("sector", "water"),
                 },
             }
             for a in rows
@@ -82,6 +83,7 @@ def timeseries(aoi_id: str, indicator: str = Query(...)) -> dict:
         # "year" for WPDx points, where only the install year is known
         "install_date_precision": first["meta"].get("install_date_precision", "day"),
         "indicator": indicator,
+        "sector": first["meta"].get("sector", "water"),
         "site": series.get("site"),
         "control": series.get("control"),
     }
@@ -141,6 +143,55 @@ def water_point(wpdx_id: str) -> dict:
     if row is None:
         raise HTTPException(404, f"no water point {wpdx_id!r}")
     return dict(zip([*WATER_POINT_DETAIL, "org_type"], row, strict=True))
+
+
+@router.get("/regions/at")
+def region_at(lon: float, lat: float) -> dict:
+    """The district containing a point: its yearly indicators and who works there.
+
+    `organisations` applies the sharing rule (view `region_sector_org`): a share is
+    how a regional outcome would be divided, not evidence of who caused it.
+    """
+    with db.connect(read_only=True) as con:
+        region = con.execute(
+            """SELECT id, country, name FROM region
+               WHERE level = 2 AND ST_Contains(geom, ST_Point(?, ?)) LIMIT 1""",
+            [lon, lat],
+        ).fetchone()
+        if region is None:
+            raise HTTPException(
+                404, "no district at this location (only five East African countries are loaded)"
+            )
+        region_id = region[0]
+        indicators: dict[str, list] = {}
+        for indicator, year, value in con.execute(
+            """SELECT indicator, year(period_start), value FROM region_indicator
+               WHERE region_id = ? ORDER BY indicator, period_start""",
+            [region_id],
+        ).fetchall():
+            indicators.setdefault(indicator, []).append({"year": year, "value": value})
+        organisations = [
+            dict(zip(("sector", "organisation_id", "name", "org_type", "activities", "budget_usd",
+                      "share", "share_method", "first_start", "last_end"), row, strict=True))
+            for row in con.execute(
+                """SELECT s.sector, s.organisation_id, o.name, o.org_type, s.n_activities, s.budget_usd,
+                          s.share, s.share_method, s.first_start, s.last_end
+                   FROM region_sector_org s LEFT JOIN organisation o ON o.id = s.organisation_id
+                   WHERE s.region_id = ? ORDER BY s.sector, s.share DESC, s.n_activities DESC""",
+                [region_id],
+            ).fetchall()
+        ]  # fmt: skip
+        sites = con.execute(
+            """SELECT sector, count(*) FROM intervention
+               WHERE region_id = ? AND location_precision IN ('point', 'area') GROUP BY sector""",
+            [region_id],
+        ).fetchall()
+    return {
+        "region": {"id": region_id, "country": region[1], "name": region[2]},
+        "indicators": indicators,
+        "organisations": organisations,
+        "located_interventions": dict(sites),
+    }
 
 
 # The API answers at the root (dev: Vite proxies /api/* here) and under /api,

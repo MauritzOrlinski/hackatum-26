@@ -25,14 +25,25 @@ interface Props {
   showWaterPoints: boolean;
   ngoOnly: boolean;
   onSelect: (pointId: string) => void;
+  /** A click on the map that hit neither a site nor a water point. */
+  onMapClick: (lon: number, lat: number) => void;
 }
 
 /** Full-screen map: WPDx water points, plus per analysed point a filled site and an outlined control ring. */
-export function AoiMap({ aois, selectedPointId, showWaterPoints, ngoOnly, onSelect }: Props) {
+export function AoiMap({
+  aois,
+  selectedPointId,
+  showWaterPoints,
+  ngoOnly,
+  onSelect,
+  onMapClick,
+}: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onMapClickRef = useRef(onMapClick);
+  onMapClickRef.current = onMapClick;
   const showWaterPointsRef = useRef(showWaterPoints);
   showWaterPointsRef.current = showWaterPoints;
   const ngoOnlyRef = useRef(ngoOnly);
@@ -48,8 +59,14 @@ export function AoiMap({ aois, selectedPointId, showWaterPoints, ngoOnly, onSele
     });
     mapRef.current = map;
     if (import.meta.env.DEV) Object.assign(window, { __map: map }); // handy in the console
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
-    map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+    map.addControl(
+      new maplibregl.NavigationControl({ showCompass: false }),
+      "top-left",
+    );
+    map.addControl(
+      new maplibregl.ScaleControl({ unit: "metric" }),
+      "bottom-left",
+    );
 
     const sites = aois.features.filter((f) => f.properties.kind === "site");
     // A 1 km disc is invisible at country zoom, so each site also gets a dot.
@@ -57,7 +74,10 @@ export function AoiMap({ aois, selectedPointId, showWaterPoints, ngoOnly, onSele
       type: "FeatureCollection",
       features: sites.map((f) => ({
         type: "Feature",
-        geometry: { type: "Point", coordinates: [f.properties.lon, f.properties.lat] },
+        geometry: {
+          type: "Point",
+          coordinates: [f.properties.lon, f.properties.lat],
+        },
         properties: f.properties,
       })),
     };
@@ -75,7 +95,11 @@ export function AoiMap({ aois, selectedPointId, showWaterPoints, ngoOnly, onSele
         type: "line",
         source: "aois",
         filter: ["==", ["get", "kind"], "control"],
-        paint: { "line-color": CONTROL_COLOR, "line-width": 2, "line-dasharray": [3, 2] },
+        paint: {
+          "line-color": CONTROL_COLOR,
+          "line-width": 2,
+          "line-dasharray": [3, 2],
+        },
       });
       map.addLayer({
         id: "site-fill",
@@ -107,6 +131,7 @@ export function AoiMap({ aois, selectedPointId, showWaterPoints, ngoOnly, onSele
         id: "site-label",
         type: "symbol",
         source: "centres",
+        minzoom: 7, // with many sites, names would cover the map when zoomed out
         layout: {
           "text-field": ["get", "name"],
           "text-font": ["Noto Sans Regular"],
@@ -114,7 +139,20 @@ export function AoiMap({ aois, selectedPointId, showWaterPoints, ngoOnly, onSele
           "text-offset": [0, 1.2],
           "text-anchor": "top",
         },
-        paint: { "text-color": "#1a1a1a", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+        paint: {
+          "text-color": "#1a1a1a",
+          "text-halo-color": "#ffffff",
+          "text-halo-width": 1.5,
+        },
+      });
+
+      map.on("click", (e) => {
+        const layers = ["site-fill", "site-dot", "water-point"].filter((l) =>
+          map.getLayer(l),
+        );
+        if (map.queryRenderedFeatures(e.point, { layers }).length === 0) {
+          onMapClickRef.current(e.lngLat.lng, e.lngLat.lat);
+        }
       });
 
       for (const layer of ["site-fill", "site-dot"]) {
@@ -122,13 +160,19 @@ export function AoiMap({ aois, selectedPointId, showWaterPoints, ngoOnly, onSele
           const id = e.features?.[0]?.properties?.parent_point_id;
           if (id) onSelectRef.current(id);
         });
-        map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
+        map.on(
+          "mouseenter",
+          layer,
+          () => (map.getCanvas().style.cursor = "pointer"),
+        );
         map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
       }
 
       if (sites.length) {
         const bounds = new maplibregl.LngLatBounds();
-        sites.forEach((f) => bounds.extend([f.properties.lon, f.properties.lat]));
+        sites.forEach((f) =>
+          bounds.extend([f.properties.lon, f.properties.lat]),
+        );
         map.fitBounds(bounds, { padding: 80, maxZoom: 11, duration: 0 });
       }
     });
@@ -154,7 +198,9 @@ export function AoiMap({ aois, selectedPointId, showWaterPoints, ngoOnly, onSele
     const map = mapRef.current;
     if (!map || !selectedPointId) return;
     const site = aois.features.find(
-      (f) => f.properties.parent_point_id === selectedPointId && f.properties.kind === "site",
+      (f) =>
+        f.properties.parent_point_id === selectedPointId &&
+        f.properties.kind === "site",
     );
     if (!site) return;
     const { lon, lat } = site.properties;
@@ -166,7 +212,15 @@ export function AoiMap({ aois, selectedPointId, showWaterPoints, ngoOnly, onSele
         [lon + dLon, lat + dLat],
       ],
       // keep the AOI clear of the side panel (max-w-md = 448 px) on wide screens
-      { padding: { top: 40, bottom: 40, left: 40, right: window.innerWidth > 900 ? 488 : 40 }, duration: 800 },
+      {
+        padding: {
+          top: 40,
+          bottom: 40,
+          left: 40,
+          right: window.innerWidth > 900 ? 488 : 40,
+        },
+        duration: 800,
+      },
     );
   }, [aois, selectedPointId]);
 

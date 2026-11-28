@@ -9,7 +9,11 @@ export type Indicator =
   | "dw_crops_dry"
   | "dw_built"
   | "buildings"
-  | "rain";
+  | "rain"
+  | "dw_trees"
+  | "forest_loss_pct";
+
+export type Sector = "water" | "forest" | "energy";
 
 export interface AoiProperties {
   id: string;
@@ -19,6 +23,7 @@ export interface AoiProperties {
   install_date: string | null;
   lon: number;
   lat: number;
+  sector: Sector;
 }
 
 export type AoiCollection = FeatureCollection<
@@ -85,3 +90,23 @@ export interface WaterPointDetail {
 
 export const fetchWaterPoint = (wpdxId: string) =>
   get<WaterPointDetail>(`/water-points/${encodeURIComponent(wpdxId)}`);
+
+export interface RegionSummary {
+  region: { id: string; country: string; name: string };
+  indicators: Record<string, { year: number; value: number | null }[]>;
+  organisations: {
+    sector: string;
+    organisation_id: string;
+    name: string | null;
+    org_type: string | null;
+    activities: number;
+    budget_usd: number | null;
+    /** Sharing rule, not attribution: see the region_sector_org view in the backend. */
+    share: number;
+    share_method: "budget" | "equal";
+  }[];
+  located_interventions: Record<string, number>;
+}
+
+export const fetchRegionAt = (lon: number, lat: number) =>
+  get<RegionSummary>(`/regions/at?lon=${lon}&lat=${lat}`);

@@ -110,6 +110,43 @@ Caveats in the data: `installer` is filled for only ~4 % of Ugandan rows
 `status_clean` can disagree; a few install years are impossible (e.g. 2040)
 and are stored as reported.
 
+## Other sectors and organisations
+
+Beyond water points the database holds forest projects, malaria net
+distributions and electrification sites for Uganda, Kenya, Tanzania, Rwanda and
+Ethiopia, a directory of organisations from IATI, and yearly indicators for
+every district. All sources are open and need no login.
+
+```sh
+cd backend
+uv run pipeline load-regions      # district and province boundaries (geoBoundaries)
+uv run pipeline load-iati         # aid activities: who works where, in which sector
+uv run pipeline load-forest       # forest carbon projects, with boundaries where published
+uv run pipeline load-malaria      # AMF net distributions, malaria surveys, modelled maps per district
+uv run pipeline load-energy       # mini-grids and small power plants
+uv run pipeline compute-regions --indicator all                       # district indicators, ~1 h
+uv run pipeline compute --indicator forest_loss_pct --aoi sector:forest
+uv run pipeline compute --indicator dw_trees --aoi sector:forest
+uv run pipeline compute --indicator ntl --aoi sector:energy --workers 3
+```
+
+Tables: `region`, `organisation`, `intervention` (one row per activity, sector
+and place, from any source), `intervention_org`, `intervention_area`,
+`region_indicator`, `observation`. The view `region_sector_org` shares a
+district's outcome between the organisations with located activities there: by
+reported budget when all of them report one, otherwise equally. It is a sharing
+rule, not attribution.
+
+In the app, clicking a site shows the charts of its sector, and clicking
+anywhere else opens the district with its indicators and organisations.
+
+What was found while collecting this, including the limits of tracing
+activities to organisations, is in [docs/overnight-report.md](docs/overnight-report.md).
+
+The database is not committed any more (163 MB with everything loaded); rebuild
+it with the commands above. The Docker image and Render setup below still
+assume a committed database and need adapting.
+
 ## Run the app
 
 ```sh
@@ -125,6 +162,7 @@ The Vite dev server proxies `/api/*` to the backend.
 | `GET /aois` | GeoJSON FeatureCollection of all site and control geometries |
 | `GET /aois/{id}/timeseries?indicator=ndvi_dry\|ntl` | site and control series plus `install_date`; `id` may be a point, site or control id |
 | `GET /water-points` | all WPDx points as slim GeoJSON (id, `status_id`, `install_year`), gzip-compressed |
+| `GET /regions/at?lon=&lat=` | the district at a point: yearly indicators and organisations with shares |
 | `GET /water-points/{wpdx_id}` | details of one water point (URL-encode the `+` in the id) |
 
 Tests: `cd backend && uv run pytest` (network is mocked).

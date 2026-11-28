@@ -134,3 +134,33 @@ def test_real_water_point_becomes_site_and_control_and_can_be_removed(client):
     assert client.get("/health").json() == {"status": "ok", "aois": 2, "indicator_values": 0}
     with pytest.raises(ValueError, match="no water point"):
         run.add_water_points(["nope"])
+
+
+def test_region_at_returns_indicators_and_shared_organisations(client):
+    with db.connect() as con:
+        con.execute(
+            """INSERT INTO region VALUES ('r1', 'UGA', 2, 'Testshire',
+                   ST_GeomFromText('POLYGON((33 2, 34 2, 34 3, 33 3, 33 2))'), 'test')"""
+        )
+        con.execute("INSERT INTO organisation VALUES ('ngo-a', 'NGO A', 'ngo', '21', 'test')")
+        con.execute(
+            """INSERT INTO intervention (id, sector, source, source_id, organisation_id, country,
+                                         location_precision, region_id, budget_usd)
+               VALUES ('i1', 'forest', 'test', 's1', 'ngo-a', 'UGA', 'point', 'r1', 500)"""
+        )
+        con.execute(
+            "INSERT INTO region_indicator VALUES ('r1', 'forest_loss_ha', '2020-01-01', '2020-12-31', 12.5, 't', now()::TIMESTAMP)"
+        )
+
+    body = client.get("/regions/at", params={"lon": 33.2, "lat": 2.45}).json()
+    assert body["region"] == {"id": "r1", "country": "UGA", "name": "Testshire"}
+    assert body["indicators"] == {"forest_loss_ha": [{"year": 2020, "value": 12.5}]}
+    assert body["located_interventions"] == {"forest": 1}
+    org = body["organisations"][0]
+    assert (org["name"], org["sector"], org["share"], org["share_method"]) == (
+        "NGO A",
+        "forest",
+        1.0,
+        "budget",
+    )
+    assert client.get("/regions/at", params={"lon": 0, "lat": 0}).status_code == 404

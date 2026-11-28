@@ -67,6 +67,13 @@ COUNTRY_NAMES = {
 }  # fmt: skip
 
 
+# Organisations that republish other people's activities (with coordinates added)
+# and so appear as "reporting organisation" without having funded or run anything.
+# They are kept in intervention_org but never stand in as the organisation behind
+# an intervention.
+DATA_PUBLISHERS = {"US-501c3-522318905"}  # AidData
+
+
 def sector_of(dac_code: str) -> str:
     """Our sector for an OECD DAC purpose code (5 digits) or category (3 digits)."""
     if dac_code.startswith("140"):
@@ -182,7 +189,8 @@ def build_rows(activities: list[dict], locations: dict[str, list[dict]], iso2: s
     interventions, organisations, links = [], {}, set()
     for act in activities:
         implementers = [o for o in act["orgs"] if o[3] == "implementing"]
-        lead = (implementers or act["orgs"] or [(None, None, None, None)])[0]
+        actors = implementers or [o for o in act["orgs"] if o[0] not in DATA_PUBLISHERS]
+        lead = (actors or [(None, None, None, None)])[0]
         for oid, name, type_code, role in act["orgs"]:
             organisations.setdefault(
                 oid, (oid, name, ORG_TYPES.get(type_code, None), type_code or None, "iati")
