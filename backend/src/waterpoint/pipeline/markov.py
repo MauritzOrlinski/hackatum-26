@@ -18,17 +18,24 @@ from __future__ import annotations
 import json
 import logging
 import os
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from hashlib import sha1
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 import networkx as nx
 import numpy as np
 import osmnx as ox
 import pandas as pd
+
+try:  # optional; only widens the country-name lookup in country_bbox
+    import pycountry as _pycountry
+except ImportError:
+    _pycountry = None
 
 logger = logging.getLogger(__name__)
 
@@ -37,33 +44,32 @@ METHOD = "random_walk"
 CAVEAT = "approximation, not routing"
 SOURCE = "osm_random_walk"
 SEED = 42
-NETWORK_TYPE = "walk"  # roads and footpaths a person can walk along
+NETWORK_TYPE = "walk"
 EARTH_RADIUS_M = 6_371_008.8
-SETTLEMENT_KIND = "site"  # aoi.kind of the communities we score
+SETTLEMENT_KIND = "site"
 LIBRARY_KIND = "library"
 RESULT_COLUMNS = [
-    "settlement_id",
-    "walk_probability",
-    "mean_steps_to_library",
-    "n_reached",
-    "n_walks",
+    "settlement_id", "walk_probability", "mean_steps_to_library", "n_reached", "n_walks",
 ]
+YEARLY_RESULT_COLUMNS = [
+    "settlement_id", "year", "walk_probability", "mean_steps_to_library", "n_reached", "n_walks",
+]
+OHSOME_GEOMETRY_URL = "https://api.ohsome.org/v1/elements/geometry"
+OHSOME_LIBRARY_FILTER = "amenity=library"
+OHSOME_CAVEAT = (
+    "OSM-mapped libraries, not verified facilities; more mapped libraries "
+    "can mean more mapping effort, not more facilities"
+)
+DEFAULT_LIBRARY_YEARS = tuple(range(2016, 2027))
 
 Point = Mapping[str, Any]
 BBox = tuple[float, float, float, float]
 
-# markov.py lives at <repo>/backend/src/waterpoint/pipeline/markov.py
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("WATERPOINT_DATA_DIR", REPO_ROOT / "data"))
 
 _ISO3 = {"UG": "UGA", "KE": "KEN", "TZ": "TZA", "RW": "RWA", "ET": "ETH"}
-_NAMES = {
-    "UG": "uganda",
-    "KE": "kenya",
-    "TZ": "tanzania",
-    "RW": "rwanda",
-    "ET": "ethiopia",
-}
+_NAMES = {"UG": "uganda", "KE": "kenya", "TZ": "tanzania", "RW": "rwanda", "ET": "ethiopia"}
 
 
 # --------------------------------------------------------------------------
@@ -114,18 +120,26 @@ def build_road_graph(
 
     The map comes from OpenStreetMap through osmnx and is saved as GraphML under
     data/cache/osm/{country_iso}_{hash}.graphml. If that file exists it is loaded
-    and nothing is downloaded. If it does not exist and OpenStreetMap cannot be
-    reached, a FileNotFoundError names the exact expected path. There is no
-    synthetic fallback graph.
+    and nothing is downloaded. If it is corrupt, it is deleted and a fresh
+    download is tried. If the download fails, a FileNotFoundError names the
+    exact expected path. There is no synthetic fallback graph.
     """
     path = graph_cache_path(bbox, country_iso, cache_dir)
     if path.exists():
-        logger.info("Loading cached road graph %s", path)
-        return ox.load_graphml(path)
+        try:
+            logger.info("Loading cached road graph %s", path)
+            return ox.load_graphml(path)
+        except Exception as exc:
+            logger.warning(
+                "Cached road graph %s is unreadable (%r); deleting and re-downloading",
+                path, exc,
+            )
+            path.unlink(missing_ok=True)
+            path.with_name(path.name + ".part").unlink(missing_ok=True)
 
     try:
         graph = ox.graph_from_bbox(_checked_bbox(bbox), network_type=NETWORK_TYPE)
-    except Exception as exc:  # network, Overpass or parsing failure: no silent substitute
+    except Exception as exc:
         raise FileNotFoundError(
             f"No cached road graph and OpenStreetMap could not be reached ({exc!r}). "
             f"Expected cache file: {path}"
@@ -134,7 +148,7 @@ def build_road_graph(
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(path.name + ".part")
     ox.save_graphml(graph, partial)
-    os.replace(partial, path)  # a half-written file is never mistaken for a cache
+    os.replace(partial, path)
     return graph
 
 
@@ -142,6 +156,142 @@ def build_road_graph(
 def _load_graph_cached(path: str, mtime_ns: int) -> nx.MultiDiGraph:
     """Keeps the most recent road map in memory so repeated map requests answer quickly."""
     return ox.load_graphml(Path(path))
+
+
+# --------------------------------------------------------------------------
+# Library snapshots from OpenStreetMap history (ohsome API)
+# --------------------------------------------------------------------------
+
+
+def _ohsome_geometry_centroid(geometry: Mapping[str, Any]) -> tuple[float, float] | None:
+    """Returns (lat, lon) for a GeoJSON geometry, using the mean of its vertices.
+
+    Handles Point, LineString, Polygon and their Multi* variants. For polygon
+    rings the closing vertex is dropped so the duplicate start point does not
+    bias the mean. The result is not the geometric centroid, but it is within a
+    few metres for a building footprint and needs no shapely.
+    """
+    if not geometry:
+        return None
+    gtype = geometry.get("type")
+    coords = geometry.get("coordinates") or []
+    points: list[tuple[float, float]] = []
+    if gtype == "Point":
+        if len(coords) >= 2:
+            points = [(float(coords[0]), float(coords[1]))]
+    elif gtype == "LineString":
+        points = [(float(c[0]), float(c[1])) for c in coords if len(c) >= 2]
+    elif gtype == "Polygon":
+        for ring in coords:
+            pts = [(float(c[0]), float(c[1])) for c in ring if len(c) >= 2]
+            if len(pts) > 1 and pts[0] == pts[-1]:
+                pts = pts[:-1]
+            points.extend(pts)
+    elif gtype == "MultiPoint":
+        points = [(float(c[0]), float(c[1])) for c in coords if len(c) >= 2]
+    elif gtype == "MultiLineString":
+        for line in coords:
+            points.extend((float(c[0]), float(c[1])) for c in line if len(c) >= 2)
+    elif gtype == "MultiPolygon":
+        for polygon in coords:
+            for ring in polygon:
+                pts = [(float(c[0]), float(c[1])) for c in ring if len(c) >= 2]
+                if len(pts) > 1 and pts[0] == pts[-1]:
+                    pts = pts[:-1]
+                points.extend(pts)
+    else:
+        return None
+    if not points:
+        return None
+    lon = sum(p[0] for p in points) / len(points)
+    lat = sum(p[1] for p in points) / len(points)
+    return lat, lon
+
+
+def fetch_libraries_ohsome(
+    bbox: BBox,
+    year: int,
+    *,
+    timeout: float = 120.0,
+    url: str = OHSOME_GEOMETRY_URL,
+) -> list[dict]:
+    """Fetches the libraries mapped in OpenStreetMap at the end of one calendar year.
+
+    Uses the free ohsome API (HeiGIT), which replays OSM edit history, so the
+    result is a dated snapshot rather than today's map. All geometry types are
+    accepted (nodes, ways, relations); non-point geometries are placed at the
+    mean of their vertices. More mapped libraries are not necessarily more real
+    libraries; this is a context signal, not a facility count.
+
+    Raises on network or parse failure. There is no synthetic fallback.
+    """
+    effective = min(f"{int(year)}-12-31", date.today().isoformat())
+    body = urllib.parse.urlencode(
+        {
+            "bboxes": ",".join(f"{v:.6f}" for v in _checked_bbox(bbox)),
+            "time": effective,
+            "filter": OHSOME_LIBRARY_FILTER,
+        }
+    ).encode("utf-8")
+    request = urllib.request.Request(url, data=body, method="POST")
+    request.add_header("Content-Type", "application/x-www-form-urlencoded")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read())
+    except Exception as exc:
+        raise RuntimeError(f"ohsome query failed for bbox={bbox} year={year}: {exc!r}") from exc
+    points: list[dict] = []
+    for i, feature in enumerate(payload.get("features", [])):
+        centroid = _ohsome_geometry_centroid(feature.get("geometry") or {})
+        if centroid is None:
+            continue
+        lat, lon = centroid
+        props = feature.get("properties") or {}
+        osm_id = props.get("@osmId") or props.get("osmId") or props.get("id")
+        points.append({"id": f"osm-{osm_id or i}", "lat": lat, "lon": lon})
+    return points
+
+
+def libraries_by_year(
+    bbox: BBox,
+    years: Sequence[int],
+    *,
+    fetcher: Callable[[BBox, int], list[dict]] | None = None,
+    cache_dir: Path | None = None,
+) -> dict[int, list[dict]]:
+    """Fetches library snapshots for several years, caching each on disk.
+
+    Each year is written once to <cache_dir>/libraries_<year>_<digest>.json and
+    reused, so a failed run can be retried without re-querying ohsome. The
+    current calendar year is cached as of the day it was first fetched; delete
+    the cache directory to refresh it. Years after the current one are skipped
+    with a warning. Pass a fake fetcher in tests to avoid the network.
+    """
+    if fetcher is None:
+        fetcher = fetch_libraries_ohsome
+    folder = Path(cache_dir) if cache_dir is not None else DATA_DIR / "cache" / "ohsome"
+    folder.mkdir(parents=True, exist_ok=True)
+    digest = sha1(",".join(f"{v:.6f}" for v in _checked_bbox(bbox)).encode("utf-8")).hexdigest()[:8]
+    result: dict[int, list[dict]] = {}
+    current_year = date.today().year
+    for year in sorted({int(y) for y in years}):
+        if year > current_year:
+            logger.warning("Skipping future year %d (current year is %d)", year, current_year)
+            continue
+        path = folder / f"libraries_{year}_{digest}.json"
+        if path.exists():
+            try:
+                result[year] = json.loads(path.read_text(encoding="utf-8"))
+                continue
+            except (OSError, ValueError) as exc:
+                logger.warning("Cached ohsome file %s unreadable (%r); re-fetching", path, exc)
+                path.unlink(missing_ok=True)
+        points = fetcher(bbox, year)
+        partial = path.with_name(path.name + ".part")
+        partial.write_text(json.dumps(points), encoding="utf-8")
+        os.replace(partial, path)
+        result[year] = points
+    return result
 
 
 # --------------------------------------------------------------------------
@@ -180,8 +330,6 @@ def _index_graph(G: nx.MultiDiGraph) -> _GraphIndex:
     indptr = np.zeros(len(node_ids) + 1, dtype=np.int64)
     flat: list[int] = []
     for i, node in enumerate(node_ids):
-        # successors() lists each neighbour once, even with parallel edges;
-        # self-loops are dropped so every step really moves.
         flat.extend(pos[m] for m in G.successors(node) if m != node)
         indptr[i + 1] = len(flat)
     indices = np.asarray(flat, dtype=np.int64)
@@ -247,7 +395,11 @@ def _library_node_mask(index: _GraphIndex, libraries: Sequence[Point], tolerance
 
 
 def _walk_paths(index: _GraphIndex, start: int, n_walks: int, max_steps: int, u: np.ndarray) -> np.ndarray:
-    """Simulates many random walks from one settlement and records every junction visited."""
+    """Simulates many random walks from one settlement and records every junction visited.
+
+    The returned array has shape (n_walks, max_steps + 1), so the caller keeps
+    about n_walks * (max_steps + 1) * 8 bytes of memory per settlement.
+    """
     paths = np.empty((n_walks, max_steps + 1), dtype=np.int64)
     cur = np.full(n_walks, start, dtype=np.int64)
     paths[:, 0] = cur
@@ -257,7 +409,7 @@ def _walk_paths(index: _GraphIndex, start: int, n_walks: int, max_steps: int, u:
         pick = np.minimum((u[t] * deg).astype(np.int64), np.maximum(deg - 1, 0))
         if has_edges:
             slot = np.where(deg > 0, index.indptr[cur] + pick, 0)
-            cur = np.where(deg > 0, index.indices[slot], cur)  # a dead end keeps the walker in place
+            cur = np.where(deg > 0, index.indices[slot], cur)
         paths[:, t + 1] = cur
     return paths
 
@@ -339,6 +491,76 @@ def random_walk_accessibility(
     return df
 
 
+def random_walk_accessibility_by_year(
+    G: nx.MultiDiGraph,
+    settlement_points: list[dict],
+    libraries_per_year: Mapping[int, Sequence[Point]],
+    *,
+    n_walks: int = 500,
+    max_steps: int = 200,
+    snap_tolerance_m: float = 100.0,
+) -> pd.DataFrame:
+    """Returns the walk probability for every settlement in every year.
+
+    The road graph is the current one; rural roads change slowly, so the same
+    graph is used for every year. Only the library set changes, which is what
+    makes this a dated series rather than a single snapshot.
+
+    The random draws are generated once per settlement and reused for every
+    year, so a year with more libraries never scores below a year with fewer.
+    The draws are identical to random_walk_accessibility's for the same
+    settlement list and order; only the library set differs, which is the same
+    paired-draw trick simulate_library_placement uses across candidates.
+
+    Library positions from OpenStreetMap show where mappers have mapped a
+    library, not how many libraries really exist; more mapped libraries can
+    mean more mapping effort, not more facilities. Treat the series as context.
+
+    Columns: settlement_id, year, walk_probability, mean_steps_to_library,
+    n_reached, n_walks.
+    """
+    _validate_walk_settings(n_walks, max_steps, snap_tolerance_m)
+    index = _index_graph(G)
+    snapped, unsnapped = _snap_points(G, index, settlement_points, snap_tolerance_m)
+
+    masks: dict[int, np.ndarray] = {
+        int(year): _library_node_mask(index, libraries_per_year[year], snap_tolerance_m)
+        for year in sorted(libraries_per_year, key=int)
+    }
+
+    rng = np.random.default_rng(SEED)
+    rows: list[dict] = []
+    for point, start in snapped:
+        u = rng.random((max_steps, n_walks))
+        paths = _walk_paths(index, start, n_walks, max_steps, u)
+        for year, mask in masks.items():
+            first = _first_hit_steps(paths, mask)
+            reached = first >= 0
+            n_reached = int(reached.sum())
+            rows.append(
+                {
+                    "settlement_id": point["id"],
+                    "year": year,
+                    "walk_probability": n_reached / n_walks,
+                    "mean_steps_to_library": float(first[reached].mean()) if n_reached else float("nan"),
+                    "n_reached": n_reached,
+                    "n_walks": n_walks,
+                }
+            )
+
+    df = pd.DataFrame(rows, columns=YEARLY_RESULT_COLUMNS)
+    df.attrs.update(
+        max_steps=max_steps,
+        snap_tolerance_m=snap_tolerance_m,
+        unsnapped_settlement_ids=unsnapped,
+        libraries_source="osm_ohsome",
+        libraries_caveat=OHSOME_CAVEAT,
+    )
+    if unsnapped:
+        logger.warning("%d settlement(s) are farther than %.0f m from any road junction and were skipped", len(unsnapped), snap_tolerance_m)
+    return df
+
+
 def simulate_library_placement(
     G: nx.MultiDiGraph,
     settlements: list[dict],
@@ -358,6 +580,9 @@ def simulate_library_placement(
     without it. Because all scenarios reuse the same random draws, adding a
     library can never lower a settlement's probability, so the delta is never
     negative.
+
+    The pairing only holds when the settlement list (and its order) is the same
+    across compared runs; filtering or reordering it will break the guarantee.
 
     Ties on the delta are broken by the total gain in walk probability, then by
     candidate id. This is a scenario simulation for screening, not routing and
@@ -393,7 +618,7 @@ def simulate_library_placement(
         for j, nodes in enumerate(candidate_nodes):
             relevant = np.intersect1d(nodes, visited, assume_unique=True)
             if relevant.size == 0:
-                continue  # this candidate is off every walk's route
+                continue
             new_p = float((base_hit | np.isin(paths, relevant)).any(axis=1).mean())
             gain[j] += new_p - base_p
             if not base_above and new_p >= threshold:
@@ -429,15 +654,22 @@ def persist_random_walk_indicator(
 ) -> dict[str, int]:
     """Saves each settlement's library walk probability so it can be shown next to the other indicators.
 
-    Rows are upserted into indicator_value as "library_walk_probability" with
-    period_start set to the road-graph snapshot date (today unless
-    snapshot_date is given) and period_end the next day. A settlement id that is
-    not in aoi is skipped. Every row's meta carries the method and the caveat
-    "approximation, not routing".
+    Two shapes are accepted. If the frame has a "year" column (the output of
+    random_walk_accessibility_by_year), each row is stored under its calendar
+    year: period_start is 1 January of that year, period_end is 1 January of
+    the next. Otherwise the frame is treated as a single snapshot and
+    period_start is the road-graph snapshot date (today unless snapshot_date
+    is given) with period_end the next day.
+
+    Rows are upserted into indicator_value as "library_walk_probability". A
+    settlement id that is not in aoi is skipped. Every row's meta carries the
+    method and the caveat "approximation, not routing"; yearly rows also carry
+    the library source and the "OSM-mapped libraries" caveat.
 
     Returns {"written": n, "skipped": m}.
     """
-    snapshot = snapshot_date or date.today()
+    has_year = "year" in df.columns
+    graph_snapshot = snapshot_date or date.today()
     steps = max_steps if max_steps is not None else df.attrs.get("max_steps")
     if df.empty:
         return {"written": 0, "skipped": 0}
@@ -455,6 +687,13 @@ def persist_random_walk_indicator(
         if aoi_id not in known:
             skipped += 1
             continue
+        if has_year:
+            year = int(row.year)
+            period_start = date(year, 1, 1)
+            period_end = date(year + 1, 1, 1)
+        else:
+            period_start = graph_snapshot
+            period_end = graph_snapshot + timedelta(days=1)
         mean_steps = None if pd.isna(row.mean_steps_to_library) else float(row.mean_steps_to_library)
         meta = {
             "method": METHOD,
@@ -463,11 +702,15 @@ def persist_random_walk_indicator(
             "n_reached": int(row.n_reached),
             "mean_steps_to_library": mean_steps,
             "caveat": CAVEAT,
-            "graph_snapshot": snapshot.isoformat(),
+            "graph_snapshot": graph_snapshot.isoformat(),
         }
+        if has_year:
+            meta["year"] = int(row.year)
+            meta["libraries_source"] = df.attrs.get("libraries_source", "osm_ohsome")
+            meta["libraries_caveat"] = df.attrs.get("libraries_caveat", OHSOME_CAVEAT)
         value = None if pd.isna(row.walk_probability) else float(row.walk_probability)
         params.append(
-            (aoi_id, INDICATOR, snapshot, snapshot + timedelta(days=1), value, None, SOURCE, json.dumps(meta), computed_at)
+            (aoi_id, INDICATOR, period_start, period_end, value, None, SOURCE, json.dumps(meta), computed_at)
         )
 
     if params:
@@ -508,7 +751,7 @@ def _query_with_geometry(conn: Any, sql: str, params: Sequence[Any] = ()) -> lis
     """Runs a spatial query against whichever geometry storage the database uses."""
     try:
         conn.execute("LOAD spatial")
-    except Exception:  # already loaded, or not needed
+    except Exception:
         pass
     last: Exception | None = None
     for geom in _geometry_variants():
@@ -533,10 +776,33 @@ def fetch_aoi_points(conn: Any, kind: str, bbox: BBox | None = None) -> list[dic
     return points
 
 
+def _iso_variants(country_iso: str) -> set[str]:
+    """Returns lower-cased ISO-2, ISO-3 and country-name spellings for a country.
+
+    Uses the hard-coded dicts first, then pycountry when it is installed, so
+    the region table can be matched by any of them. Falls back to the raw input
+    when neither knows the code, which makes the SQL still run (and return no
+    rows) instead of crashing.
+    """
+    iso = country_iso.upper()
+    variants = {iso.lower()}
+    if iso in _ISO3:
+        variants.add(_ISO3[iso].lower())
+    if iso in _NAMES:
+        variants.add(_NAMES[iso].lower())
+    if _pycountry is not None:
+        for country in _pycountry.countries:
+            if country.alpha_2 == iso or country.alpha_3 == iso:
+                variants.add(country.alpha_2.lower())
+                variants.add(country.alpha_3.lower())
+                variants.add(country.name.lower())
+    return variants
+
+
 def country_bbox(conn: Any, country_iso: str) -> BBox:
     """Finds the map window covering a country from the district boundaries already loaded."""
     iso = country_iso.upper()
-    wanted = {iso.lower(), _ISO3.get(iso, iso).lower(), _NAMES.get(iso, iso).lower()}
+    wanted = _iso_variants(country_iso)
     columns = [r[0] for r in conn.execute("DESCRIBE region").fetchall()]
     marks = ",".join("?" * len(wanted))
     for col in ("country_iso", "iso", "iso3", "country", "shape_group"):
@@ -580,12 +846,72 @@ def compute_walk_accessibility(
     G = build_road_graph(window, country_iso, cache_dir)
     settlements = fetch_aoi_points(conn, SETTLEMENT_KIND, window)
     libraries = fetch_aoi_points(conn, LIBRARY_KIND, window)
+    if not libraries:
+        raise ValueError(
+            f"No aoi rows with kind={LIBRARY_KIND!r} in {window}. "
+            "Load libraries into aoi first, or use compute_walk_accessibility_by_year, "
+            "which fetches them from ohsome. Scoring against an empty library set gives "
+            "every walk_probability = 0.0."
+        )
     df = random_walk_accessibility(G, settlements, libraries, n_walks=n_walks, max_steps=max_steps, snap_tolerance_m=snap_tolerance_m)
     result = persist_random_walk_indicator(conn, df, max_steps=max_steps)
     return {
         **result,
         "settlements": len(settlements),
         "libraries": len(libraries),
+        "unsnapped": len(df.attrs.get("unsnapped_settlement_ids", [])),
+        "bbox": window,
+    }
+
+
+def compute_walk_accessibility_by_year(
+    conn: Any,
+    country_iso: str,
+    years: Sequence[int] | None = None,
+    *,
+    n_walks: int = 500,
+    max_steps: int = 200,
+    bbox: BBox | None = None,
+    snap_tolerance_m: float = 100.0,
+    cache_dir: Path | None = None,
+    ohsome_fetcher: Callable[[BBox, int], list[dict]] | None = None,
+) -> dict[str, Any]:
+    """Runs the multi-year library walk-accessibility screening for one country or region.
+
+    Uses the free ohsome API (HeiGIT) for library positions at the end of each
+    year, the current road graph for the walk simulation (rural roads change
+    slowly), and writes one indicator_value row per settlement per year. The
+    same random draws are reused across years, so a year with more mapped
+    libraries never scores below a year with fewer.
+
+    Default years: 2016-2026, matching the period the satellite indicators
+    already cover.
+    """
+    if years is None:
+        years = DEFAULT_LIBRARY_YEARS
+    window = _checked_bbox(bbox) if bbox is not None else country_bbox(conn, country_iso)
+    G = build_road_graph(window, country_iso, cache_dir)
+    settlements = fetch_aoi_points(conn, SETTLEMENT_KIND, window)
+    if not settlements:
+        raise ValueError(
+            f"No aoi rows with kind={SETTLEMENT_KIND!r} in {window}. "
+            "Load settlements before running the walk-accessibility screening."
+        )
+    libs_by_year = libraries_by_year(window, years, fetcher=ohsome_fetcher, cache_dir=cache_dir)
+    if not any(libs_by_year.values()):
+        raise ValueError(
+            f"ohsome returned no libraries for any year in {sorted(libs_by_year)} "
+            f"within {window}. Check the bbox and the filter."
+        )
+    df = random_walk_accessibility_by_year(
+        G, settlements, libs_by_year, n_walks=n_walks, max_steps=max_steps, snap_tolerance_m=snap_tolerance_m,
+    )
+    result = persist_random_walk_indicator(conn, df, max_steps=max_steps)
+    return {
+        **result,
+        "settlements": len(settlements),
+        "years": sorted(int(y) for y in libs_by_year),
+        "libraries_per_year": {int(y): len(libs) for y, libs in libs_by_year.items()},
         "unsnapped": len(df.attrs.get("unsnapped_settlement_ids", [])),
         "bbox": window,
     }
@@ -639,7 +965,7 @@ def placement_candidates_for_country(
     candidates = load_candidate_locations(candidate_file)
 
     ranked = simulate_library_placement(
-        G, settlements, libraries, candidates, threshold=threshold, n_walks=n_walks, max_steps=max_steps
+        G, settlements, libraries, candidates, threshold=threshold, n_walks=n_walks, max_steps=max_steps,
     )
     return {
         "country": iso,
