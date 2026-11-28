@@ -222,3 +222,28 @@ def test_wealth_is_ranked_within_each_country(tmp_path, monkeypatch):
         wealth = heatmap.relative_wealth(con)
     # Kenya's lowest value is far above Uganda's highest, yet both countries span 0 to 1
     assert wealth == {"a": 0, "b": 0.5, "c": 1, "x": 0, "y": 0.5, "z": 1}
+
+
+def test_health_access_ranks_the_shortest_walk_highest(tmp_path, monkeypatch):
+    from waterpoint import heatmap
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "test.duckdb")
+    db.init_db()
+    with db.connect() as con:
+        for region_id, minutes in (("near", 20.0), ("middle", 90.0), ("far", 600.0)):
+            con.execute(
+                "INSERT INTO region_indicator VALUES (?, 'health_walk_min', DATE '2019-01-01', DATE '2019-12-31', ?, 'test', now())",
+                [region_id, minutes],
+            )
+        assert heatmap.health_access(con) == {"near": 1, "middle": 0.5, "far": 0}
+
+
+def test_wellbeing_averages_the_parts_a_district_has(monkeypatch):
+    from waterpoint import heatmap
+
+    monkeypatch.setattr(heatmap, "economic_state", lambda con: {"a": 1.0, "b": 0.0})
+    monkeypatch.setattr(heatmap, "health_access", lambda con: {"a": 0.5, "c": 0.4})
+    monkeypatch.setattr(heatmap, "relative_wealth", lambda con: {"a": 0.0})
+    # means: a 0.5, b 0.0, c 0.4; ranked again among the three
+    assert heatmap.economic_wellbeing(None) == {"a": 1.0, "b": 0.0, "c": 0.5}

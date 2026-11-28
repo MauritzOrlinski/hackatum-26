@@ -1,0 +1,248 @@
+"""The market view: a loan rate for every NGO, first from data, then corrected by quotes.
+
+Each NGO is treated as a borrower. The opening rate comes from what the database knows about
+it (rate_from_score): a scorecard gives a rating, the rating a probability of default, and
+
+    rate = risk-free rate + risk premium of the rating + probability of default x loss given default
+
+Users then quote the rate at which they would lend. The market rate is a blend of our rate
+and the median quote, with the quotes gaining weight as they come in (market_rate). A market
+that quotes below our rate pulls it down: there is no floor.
+
+What this is not: the scorecard uses activity records (track record, scale, funders,
+countries), because we hold no accounts of these organisations. Nothing here knows an NGO's
+income, debt or reserves. The numbers in ASSUMPTIONS and RATINGS are placeholders chosen to
+give plausible rates, not benchmarks from data. And a quote is a statement, not money.
+"""
+
+from datetime import UTC, date, datetime
+from math import log10
+from statistics import median
+
+from waterpoint import impact
+
+# --- assumptions: change them here, nowhere else ------------------------------
+
+ASSUMPTIONS = {
+    "risk_free_pct": 4.5,  # placeholder for a US Treasury yield; not fetched
+    "loss_given_default": 0.6,  # share of a loan lost when an NGO defaults; placeholder
+    "model_weight": 5,  # our rate counts like this many quotes
+}
+# rating -> (lowest score, probability of default per year, risk premium in percentage points).
+# Placeholders, to be replaced by default rates of comparable lenders. The score limits are
+# set so that the rated NGOs spread over the five ratings (about 8, 14, 22, 26 and 30 %).
+RATINGS = [
+    ("A", 65, 0.01, 1.0),
+    ("B", 50, 0.025, 2.0),
+    ("C", 35, 0.05, 3.5),
+    ("D", 20, 0.10, 5.5),
+    ("E", 0, 0.20, 8.0),
+]
+MIN_ACTIVITIES = 3  # fewer implemented activities than this: too little to rate
+MAX_QUOTE_PCT = 100.0
+
+
+# --- rate estimation ----------------------------------------------------------
+
+
+def _scale(value: float, low: float, high: float) -> float:
+    """Where `value` lies between `low` and `high`, from 0 to 1."""
+    return min(1.0, max(0.0, (value - low) / (high - low)))
+
+
+def scorecard(features: dict, today: date | None = None) -> list[dict]:
+    """The factors of the score, each with what was measured and its points.
+
+    All of them are proxies read from activity records, not from accounts:
+      track record   years between the first and the latest activity
+      scale          activities implemented
+      funders        different funders named on those activities (fewer = more dependent)
+      spread         countries worked in
+      still active   whether an activity started in the last three years
+      budget         reported budget of the activities, where reported
+    """
+    year = (today or date.today()).year
+    first, last = features.get("first_year"), features.get("last_year")
+    years = (last - first + 1) if first and last else 0
+    budget = features.get("budget_usd") or 0
+    factors = [
+        ("Track record", f"{years} years", 25, _scale(years, 0, 15)),
+        ("Activities implemented", str(features["activities"]), 20, _scale(log10(features["activities"]), 0.5, 2.5)),
+        ("Funders", str(features["funders"]), 20, _scale(features["funders"], 0, 8)),
+        ("Countries", str(features["countries"]), 10, _scale(features["countries"], 1, 6)),
+        ("Active recently", "yes" if last and last >= year - 3 else "no", 15, 1.0 if last and last >= year - 3 else 0.0),
+        ("Reported budget", f"${budget:,.0f}" if budget else "none reported", 10,
+         _scale(log10(budget), 5, 8) if budget > 0 else 0.0),
+    ]  # fmt: skip
+    return [
+        {"factor": name, "value": value, "points": round(share * most, 1), "max_points": most}
+        for name, value, most, share in factors
+    ]
+
+
+def rating_of(score: float) -> tuple[str, float, float]:
+    """(rating, probability of default, risk premium) for a score from 0 to 100."""
+    return next((name, pd, premium) for name, floor, pd, premium in RATINGS if score >= floor)
+
+
+def rate_from_score(score: float) -> dict:
+    """The loan rate built up from the score, with every term."""
+    rating, pd, premium = rating_of(score)
+    expected_loss = 100 * pd * ASSUMPTIONS["loss_given_default"]
+    return {
+        "score": round(score, 1),
+        "rating": rating,
+        "probability_of_default": pd,
+        "risk_free_pct": ASSUMPTIONS["risk_free_pct"],
+        "risk_premium_pct": premium,
+        "expected_loss_pct": round(expected_loss, 2),
+        "rate_pct": round(ASSUMPTIONS["risk_free_pct"] + premium + expected_loss, 2),
+    }
+
+
+def model_rate(features: dict, today: date | None = None) -> dict:
+    """Scorecard and rate for one NGO."""
+    factors = scorecard(features, today)
+    return {**rate_from_score(sum(f["points"] for f in factors)), "factors": factors}
+
+
+# --- order book ---------------------------------------------------------------
+
+
+def market_rate(model_pct: float, quotes: list[float]) -> dict:
+    """Our rate corrected by the quotes.
+
+    The market's view is the median quote (one extreme quote cannot move it). Our rate
+    counts like `model_weight` quotes, so a few quotes shift the rate a little and many
+    replace it. The implied probability of default is the one that would justify the
+    market rate for the same rating premium; it cannot be below zero.
+    """
+    weight = ASSUMPTIONS["model_weight"]
+    if not quotes:
+        return {
+            "rate_pct": model_pct,
+            "n_quotes": 0,
+            "median_quote_pct": None,
+            "low_pct": None,
+            "high_pct": None,
+        }
+    mid = median(quotes)
+    blended = (weight * model_pct + len(quotes) * mid) / (weight + len(quotes))
+    return {
+        "rate_pct": round(blended, 2),
+        "n_quotes": len(quotes),
+        "median_quote_pct": round(mid, 2),
+        "low_pct": min(quotes),
+        "high_pct": max(quotes),
+    }
+
+
+def implied_default_probability(rate_pct: float, risk_premium_pct: float) -> float:
+    """The probability of default that makes `rate_pct` the fair rate, floored at zero."""
+    spread = rate_pct - ASSUMPTIONS["risk_free_pct"] - risk_premium_pct
+    return max(0.0, spread / 100 / ASSUMPTIONS["loss_given_default"])
+
+
+# --- database -----------------------------------------------------------------
+
+
+def _features(con) -> dict[str, dict]:
+    """Organisation id -> what the scorecard needs, for NGOs with enough implemented activities."""
+
+    def build():
+        rows = con.execute(
+            f"""WITH mine AS (  -- activities an NGO implemented
+                    SELECT io.organisation_id, io.source, io.source_id
+                    FROM intervention_org io JOIN organisation o ON o.id = io.organisation_id
+                    WHERE io.role = 'implementing' AND o.org_type = 'ngo'
+                ),
+                acts AS (  -- one row per activity: an activity has a row per sector and location
+                    SELECT m.organisation_id, m.source, m.source_id, min(i.start_date) AS started,
+                           sum(i.budget_usd) AS budget, list(DISTINCT i.country) AS countries
+                    FROM mine m JOIN intervention i ON i.source = m.source AND i.source_id = m.source_id
+                    GROUP BY ALL
+                ),
+                funders AS (
+                    SELECT m.organisation_id, count(DISTINCT f.organisation_id) AS n
+                    FROM mine m JOIN intervention_org f
+                      ON f.source = m.source AND f.source_id = m.source_id AND f.role = 'funding'
+                    WHERE f.organisation_id <> m.organisation_id GROUP BY 1
+                )
+                SELECT a.organisation_id, o.name, count(*), min(year(a.started)), max(year(a.started)),
+                       sum(a.budget), len(list_distinct(flatten(list(a.countries)))), coalesce(f.n, 0)
+                FROM acts a JOIN organisation o ON o.id = a.organisation_id
+                LEFT JOIN funders f ON f.organisation_id = a.organisation_id
+                GROUP BY a.organisation_id, o.name, f.n HAVING count(*) >= {MIN_ACTIVITIES}"""
+        ).fetchall()
+        keys = ("name", "activities", "first_year", "last_year", "budget_usd", "countries", "funders")
+        return {r[0]: dict(zip(keys, r[1:], strict=True)) for r in rows}
+
+    return impact._cached("market-features", build)
+
+
+def _quotes(con) -> dict[str, list[float]]:
+    out: dict[str, list[float]] = {}
+    for org, rate in con.execute(
+        "SELECT organisation_id, rate_pct FROM quote ORDER BY created_at"
+    ).fetchall():
+        out.setdefault(org, []).append(rate)
+    return out
+
+
+def _entry(org_id: str, features: dict, quotes: list[float]) -> dict:
+    model = model_rate(features)
+    market = market_rate(model["rate_pct"], quotes)
+    implied = implied_default_probability(market["rate_pct"], model["risk_premium_pct"])
+    return {
+        "id": org_id,
+        "name": features["name"],
+        "rating": model["rating"],
+        "model_rate_pct": model["rate_pct"],
+        "market_rate_pct": market["rate_pct"],
+        "n_quotes": market["n_quotes"],
+        "model": model,
+        "market": {**market, "implied_default_probability": round(implied, 4)},
+    }
+
+
+def listing(con, q: str = "") -> list[dict]:
+    """Every rated NGO with its two rates, lowest market rate first: the borrowers that our
+    data and the quotes together trust most. Among equal rates, the more quoted comes first."""
+    quotes = _quotes(con)
+    needle = q.strip().lower()
+    rows = [
+        {k: v for k, v in _entry(org_id, f, quotes.get(org_id, [])).items() if k not in ("model", "market")}
+        for org_id, f in _features(con).items()
+        if needle in f["name"].lower()
+    ]
+    rows.sort(key=lambda r: (r["market_rate_pct"], -r["n_quotes"], r["name"].lower()))
+    return rows
+
+
+def book(con, org_id: str) -> dict | None:
+    """One NGO's page: what we know, how our rate is built, and the quotes so far."""
+    features = _features(con).get(org_id)
+    if features is None:
+        return None
+    quotes = con.execute(
+        "SELECT rate_pct, created_at FROM quote WHERE organisation_id = ? ORDER BY created_at DESC", [org_id]
+    ).fetchall()
+    entry = _entry(org_id, features, [rate for rate, _ in quotes])
+    return {
+        **entry,
+        "features": features,
+        "quotes": [{"rate_pct": rate, "at": at.isoformat(timespec="seconds")} for rate, at in quotes],
+        "assumptions": ASSUMPTIONS,
+    }
+
+
+def add_quote(con, org_id: str, rate_pct: float) -> None:
+    """Record that someone would lend to this NGO at `rate_pct`."""
+    if org_id not in _features(con):
+        raise KeyError(org_id)
+    if not 0 <= rate_pct <= MAX_QUOTE_PCT:
+        raise ValueError(f"a quote is a yearly rate between 0 and {MAX_QUOTE_PCT:g} per cent")
+    con.execute(
+        "INSERT INTO quote (organisation_id, rate_pct, created_at) VALUES (?, ?, ?)",
+        [org_id, rate_pct, datetime.now(UTC).replace(tzinfo=None)],
+    )

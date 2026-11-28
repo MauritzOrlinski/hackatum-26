@@ -130,6 +130,21 @@ def compute_walk_accessibility_by_year(
         )
 
 
+@app.command("compute-site-access")
+def compute_site_access(
+    sites: list[str] = typer.Option(..., "--site", help="Point id of an analysed site, repeatable"),
+) -> None:
+    """Walking time to the nearest health facility at single sites: travel-time grid,
+    shortest route and random walk side by side (pipeline/access.py)."""
+    from waterpoint.pipeline import access
+
+    for point_id in sites:
+        try:
+            access.compute_site(point_id, echo=typer.echo)
+        except Exception as exc:  # noqa: BLE001  one site must not stop the others
+            typer.echo(f"  {point_id}: FAILED {type(exc).__name__}: {str(exc)[:200]}")
+
+
 @app.command("load-ngo")
 def load_ngo() -> None:
     """Load the cleaned NGO activity dataset (data/ngo/) into the map's activity layer."""
@@ -140,7 +155,9 @@ def load_ngo() -> None:
 
 @app.command("compute-regions")
 def compute_regions(
-    indicator: str = typer.Option(..., help="forest | ntl_mean | ndvi_mean | rain_mm | population | all"),
+    indicator: str = typer.Option(
+        ..., help="forest | ntl_mean | ndvi_mean | rain_mm | health_access | population | all"
+    ),
     countries: list[str] = typer.Option(
         None, "--country", help="ISO3 code, repeatable [default: all loaded]"
     ),

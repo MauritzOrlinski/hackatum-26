@@ -7,7 +7,10 @@ import { MapLegend } from "~/components/map/MapLegend";
 import { MapToolbar, type PickedOrg } from "~/components/map/MapToolbar";
 import { MapView } from "~/components/map/MapView";
 import { SitePanel } from "~/components/map/SitePanel";
-import { fetchAois, type MapSector } from "~/lib/api";
+import { ErrorBoundary } from "~/components/ui/ErrorBoundary";
+import { Notice } from "~/components/ui/Notice";
+import { Sheet } from "~/components/ui/Sheet";
+import { type AoiCollection, fetchAois, type MapSector } from "~/lib/api";
 import { APP_NAME } from "~/lib/theme";
 import type { Route } from "./+types/map";
 
@@ -15,8 +18,11 @@ export function meta() {
   return [{ title: `Map · ${APP_NAME}` }];
 }
 
+const NO_SITES: AoiCollection = { type: "FeatureCollection", features: [] };
+
 export async function clientLoader() {
-  return { aois: await fetchAois() };
+  // Without the list of analysed sites the map still works: heat maps, search, districts.
+  return { aois: await fetchAois().catch(() => NO_SITES) };
 }
 
 /** What the right-hand sheet shows: an analysed site, a district, or nothing. */
@@ -71,43 +77,58 @@ export default function MapPage({ loaderData }: Route.ComponentProps) {
         onDetailChange={setZoomedIn}
       />
 
-      <MapToolbar
-        sectors={sectors}
-        onSectors={setSectors}
-        orgs={orgs}
-        onOrgs={setOrgs}
-      />
-
-      <MapLegend
-        showActivity={showActivity}
-        onShowActivity={setShowActivity}
-        showOutcome={showOutcome}
-        onShowOutcome={setShowOutcome}
-        outcomeMode={outcomeMode}
-        onOutcomeMode={setOutcomeMode}
-        showFinancial={showFinancial}
-        onShowFinancial={setShowFinancial}
-        showWaterPoints={showWaterPoints}
-        onShowWaterPoints={setShowWaterPoints}
-        ngoOnly={ngoOnly}
-        onNgoOnly={setNgoOnly}
-        zoomedIn={zoomedIn}
-      />
-
-      {selection?.kind === "site" && (
-        <SitePanel
-          pointId={selection.pointId}
-          sector={sectorOf(selection.pointId)}
-          onClose={() => setSelection(null)}
+      <ErrorBoundary>
+        <MapToolbar
+          sectors={sectors}
+          onSectors={setSectors}
+          orgs={orgs}
+          onOrgs={setOrgs}
         />
-      )}
-      {selection?.kind === "district" && (
-        <DistrictPanel
-          lon={selection.lon}
-          lat={selection.lat}
-          onClose={() => setSelection(null)}
+      </ErrorBoundary>
+
+      <ErrorBoundary>
+        <MapLegend
+          showActivity={showActivity}
+          onShowActivity={setShowActivity}
+          showOutcome={showOutcome}
+          onShowOutcome={setShowOutcome}
+          outcomeMode={outcomeMode}
+          onOutcomeMode={setOutcomeMode}
+          showFinancial={showFinancial}
+          onShowFinancial={setShowFinancial}
+          showWaterPoints={showWaterPoints}
+          onShowWaterPoints={setShowWaterPoints}
+          ngoOnly={ngoOnly}
+          onNgoOnly={setNgoOnly}
+          zoomedIn={zoomedIn}
         />
-      )}
+      </ErrorBoundary>
+
+      <ErrorBoundary
+        resetKey={selection}
+        fallback={
+          <Sheet title="Could not show this" onClose={() => setSelection(null)}>
+            <Notice>
+              Something went wrong with this panel. Close it and click again.
+            </Notice>
+          </Sheet>
+        }
+      >
+        {selection?.kind === "site" && (
+          <SitePanel
+            pointId={selection.pointId}
+            sector={sectorOf(selection.pointId)}
+            onClose={() => setSelection(null)}
+          />
+        )}
+        {selection?.kind === "district" && (
+          <DistrictPanel
+            lon={selection.lon}
+            lat={selection.lat}
+            onClose={() => setSelection(null)}
+          />
+        )}
+      </ErrorBoundary>
     </main>
   );
 }

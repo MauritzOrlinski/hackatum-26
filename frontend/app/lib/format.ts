@@ -30,6 +30,9 @@ export function formatUsd(value: number): string {
 
 export const formatPercent = (share: number) => `${(share * 100).toFixed(0)}%`;
 
+/** A yearly interest rate given in per cent: "6.1%". */
+export const formatRate = (pct: number) => `${pct.toFixed(1)}%`;
+
 /** "1 district", "3 districts", "1 activity", "2 activities". */
 export function plural(
   count: number,

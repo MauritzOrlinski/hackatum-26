@@ -195,9 +195,32 @@ OpenStreetMap knows as banks, ATMs and money agents. The survey sources of measu
 (DHS, LSMS-ISA) need a registration; `docs/econ-sources.md` lists every source with its access
 and licence, and `data/econ/coverage_report.md` what the outputs cover.
 
-On the map, the orange layer has a third mode, **Wealth** (the index ranked within each country,
-because it is only relative within a country), and the financial access points appear as yellow
-dots when zoomed in (`GET /financial-points`).
+On the map, the wealth index is one part of the orange layer's **Economic wellbeing** mode, and
+the financial access points appear as yellow dots when zoomed in (`GET /financial-points`).
+
+### Walking time to health care
+
+The walking time to the nearest hospital or clinic per district is one part of the orange
+layer's **Economic wellbeing** mode. It comes from the Malaria Atlas Project's travel-time model for 2019
+(`uv run pipeline compute-regions --indicator health_access`). The catalogue entry
+`Oxford/MAP/accessibility_to_healthcare_2019` is deprecated and fails as "corrupted"; the
+pipeline uses its successors under `projects/malariaatlasproject/assets/accessibility/`.
+
+For single analysed sites the same time is estimated on the road network, three ways side by
+side (`uv run pipeline compute-site-access --site <point id>`, `pipeline/access.py`, shown in the
+site panel):
+
+- **Travel-time model**: the grid value at the site.
+- **Shortest route**: the quickest walk on today's OpenStreetMap roads and paths to the nearest
+  facility, at 5 km/h.
+- **Random walk**: the Markov-chain walk of `pipeline/markov.py`: the share of walks that reach a
+  facility and how long those wander. It says how easy a facility is to stumble upon and is far
+  above the shortest route.
+
+Facilities come from the public list of 98,745 health facilities in sub-Saharan Africa (Maina
+et al. 2019, HDX, CC BY) plus OpenStreetMap. Rural networks in OpenStreetMap are thin, so site
+and facilities are attached to their nearest junction within 2.5 km and the straight stretch is
+added. The first site needed almost five minutes of downloads; later runs use the cache.
 
 ## Run the app
 
@@ -255,11 +278,14 @@ Night lights are scored in three steps (`remove_background`, `light_change`):
    unrelated to the starting brightness across Africa.
 3. A district without detectable light in both periods counts as unchanged.
 
-The legend has a switch for the orange layer: **Change** (the improvement above) or **Current
-state**, the rank of a district's night-light brightness in 2021–25 among all African
-districts, as a stand-in for economic activity (`GET /heatmap/outcome?mode=state`). It shows
-whether activity sits in the better-off or the poorer parts of a country. Night lights say
-nothing about how income is spread, and the sector filter does not apply to this mode.
+The legend has a switch for the orange layer: **Change** (the improvement above) or **Economic
+wellbeing** (`GET /heatmap/outcome?mode=wellbeing`), how well off a district is today. It is the
+mean of up to three ranks: night-light brightness in 2021–25 and walking time to health care,
+each ranked among all African districts, and the Relative Wealth Index, ranked within the
+country because it is only relative within a country. A district is scored on the parts it has.
+The three are not independent (the wealth index is modelled from satellite imagery) and not on
+one scale, so read it as a rough picture of where activity sits, not as a measurement. The
+sector filter does not apply to this mode.
 
 Where both are strong, the blue is drawn over the orange. The improvement layer is a relative index of
 three different measurements, not an effect estimate, and it is only as fine as a district.
@@ -274,24 +300,34 @@ organisations. Picking organisations limits the activity layer and the water poi
 (an organisation counts for an activity whatever its role on it). The outcome layer is measured
 per district and does not change with the organisation.
 
-### Organisation pages
+### Market
 
-`/organisations` lists the organisations, `/organisation?id=…` shows one. The numbers come from
-`backend/src/waterpoint/impact.py`, which documents the method. In short:
+The second page treats every NGO as a borrower (`backend/src/waterpoint/market.py`).
 
-- **Counted** outputs come from registries (water points, project area).
-- **Peer estimates** (water) are the share of an organisation's points that had water at the
-  last visit, minus the share among other organisations' points in the same district that
-  were as old when visited.
-- **Site estimates** are the change at a site relative to its comparison ring, after the
-  start compared with before, over calendar years.
-- **District estimates** are the change in a district around the organisation's first start
-  there, minus the average change of all districts in the country.
+- **Our rate** comes from a scorecard over the NGO's activity records (track record, activities
+  implemented, funders, countries, recent activity, reported budget). The score gives a rating
+  from A to E, the rating a probability of default, and
+  `rate = risk-free rate + risk premium + probability of default × loss given default`.
+- **Quotes**: on an NGO's page anyone can enter the yearly rate at which they would lend.
+- **Market rate**: our rate blended with the median quote. Our rate counts like five quotes, so
+  a few quotes move it a little and many replace it. There is no floor: a market that quotes
+  below our rate pulls it down.
+- The list is sorted by lowest market rate.
 
-Each estimate has a 95 % interval and a verdict: *evidence found*, *inconclusive* or
-*no evidence*. They are observational and prove no causation.
+The scorecard reads activity records, not accounts: we hold no income, debt or reserves for
+these organisations. The risk-free rate, the default probabilities, the premiums and the loss
+given default are placeholder assumptions at the top of `market.py`, and a quote is a statement
+of interest, not money. 2,471 NGOs with at least three implemented activities are rated.
 
-Tests: `cd backend && uv run pytest` (network is mocked).
+The NGO page also keeps what the organisation page showed: counted outputs, effect estimates
+with a verdict (water points against peers, sites against their comparison ring, districts
+against the country) and the list of activities.
+
+| Endpoint | Returns |
+|---|---|
+| `GET /market?q=&limit=` | rated NGOs with our rate, market rate and number of quotes |
+| `GET /market/{id}/book` | one NGO: scorecard, rate build-up, quotes |
+| `POST /market/{id}/quotes` with `{"rate_pct": 7.5}` | records a quote, returns the updated book |
 
 ## Deploy (Render, free plan)
 

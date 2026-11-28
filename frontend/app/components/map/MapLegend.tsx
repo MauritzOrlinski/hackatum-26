@@ -7,7 +7,7 @@ import { FINANCIAL_COLOR } from "./financialLayer";
 import { type HeatLayer, type OutcomeMode, heatColor } from "./heatLayers";
 import { WATER_STATUS } from "./waterPointLayer";
 
-/** The orange layer in its three modes: tab label, title, and the ends of its scale. */
+/** The orange layer in its two modes: tab label, title, and the ends of its scale. */
 const OUTCOME: Record<
   OutcomeMode,
   { tab: string; title: string; ends: [string, string] }
@@ -17,18 +17,13 @@ const OUTCOME: Record<
     title: "Improvement since 2016–20",
     ends: ["median", "most improved"],
   },
-  state: {
-    tab: "Lights",
-    title: "Night lights today",
-    ends: ["median", "brightest"],
-  },
-  wealth: {
-    tab: "Wealth",
-    title: "Wealth within the country",
-    ends: ["median", "wealthiest"],
+  wellbeing: {
+    tab: "Economic wellbeing",
+    title: "Economic wellbeing today",
+    ends: ["median", "best off"],
   },
 };
-const MODES: OutcomeMode[] = ["change", "state", "wealth"];
+const MODES: OutcomeMode[] = ["change", "wellbeing"];
 
 interface Props {
   showActivity: boolean;
