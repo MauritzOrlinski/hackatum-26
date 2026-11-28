@@ -16,7 +16,10 @@ from waterpoint.pipeline.geometry import site_and_control
 from waterpoint.providers.base import Provider
 
 # The last five are computed inside Earth Engine (providers/gee.py): cheap, seconds per AOI.
-INDICATORS = ("ndvi_dry", "ntl", "ndvi_dry_modis", "dw_crops_dry", "dw_built", "buildings", "rain")
+INDICATORS = (
+    "ndvi_dry", "ntl", "ndvi_dry_modis", "dw_crops_dry", "dw_built", "buildings", "rain",
+    "dw_trees", "forest_loss_pct",
+)  # fmt: skip
 
 
 def load_aois(path: Path | None = None) -> int:
@@ -83,6 +86,33 @@ def add_water_points(wpdx_ids: list[str]) -> int:
                     meta=meta,
                 )
     return len(wpdx_ids)
+
+
+def add_intervention_aois(sector: str, min_start_year: int | None = None) -> int:
+    """Create a 1 km site and a 2-5 km control ring for point interventions of a sector.
+
+    Only site-level records qualify (precision 'point', not from IATI, with a
+    start date). AOIs carry `meta.sector`, so `compute --aoi sector:<name>` selects them.
+    """
+    db.init_db()
+    with db.connect() as con:
+        rows = con.execute(
+            """SELECT id, title, lon, lat, start_date FROM intervention
+               WHERE sector = ? AND location_precision = 'point' AND source <> 'iati'
+                 AND start_date IS NOT NULL AND year(start_date) >= ?""",
+            [sector, min_start_year or 0],
+        ).fetchall()
+        for iid, title, lon, lat, start in rows:
+            site, control = site_and_control(
+                lon, lat, config.SITE_RADIUS_M, config.CONTROL_INNER_M, config.CONTROL_OUTER_M
+            )
+            meta = {"lon": lon, "lat": lat, "sector": sector, "install_date_precision": "year"}
+            for kind, geom in (("site", site), ("control", control)):
+                db.upsert_aoi(
+                    con, id=f"{iid}-{kind}", name=title, kind=kind, parent_point_id=iid,
+                    geom_wkt=geom.wkt, install_date=start, meta=meta,
+                )  # fmt: skip
+    return len(rows)
 
 
 def remove_points(point_ids: list[str]) -> int:

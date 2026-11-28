@@ -19,6 +19,7 @@ Datasets, verified against the Earth Engine catalog (2026-11):
 indicator is a composite of several images, otherwise empty.
 """
 
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -94,7 +95,7 @@ class GeeIndicator:
 
         fresh = pd.DataFrame(columns=CACHE_COLUMNS)
         if todo:
-            fresh = pd.DataFrame(self._query(aoi_geometry, todo), columns=CACHE_COLUMNS)
+            fresh = pd.DataFrame(self._query_with_retry(aoi_geometry, todo), columns=CACHE_COLUMNS)
             final = fresh[fresh["period_end"].map(lambda e: e + timedelta(days=self.lag_days) < end)]
             if len(final):
                 merged = final if cached.empty else pd.concat([cached, final])
@@ -119,38 +120,51 @@ class GeeIndicator:
             )
         return rows
 
+    def _query_with_retry(self, geometry, periods, attempts: int = 5):
+        """Earth Engine refuses requests while too many are running; wait and try again."""
+        for attempt in range(attempts):
+            try:
+                return self._query(geometry, periods)
+            except Exception as exc:
+                if "Too many" not in str(exc) or attempt == attempts - 1:
+                    raise
+                time.sleep(20 * (attempt + 1))
+        return []
+
     # --- network (mocked in tests) -------------------------------------------
 
     def _query(self, geometry: BaseGeometry, periods: list[tuple[date, date]]) -> list[dict]:
-        """One Earth Engine round trip: the AOI statistic for every period."""
+        """One Earth Engine round trip: the AOI statistic for every period.
+
+        All periods are stacked into one image (bands v0, v1, ... and q0, q1, ...)
+        and reduced in a single aggregation; Earth Engine limits how many
+        aggregations may run at once.
+        """
         import ee
 
         init_ee()
         region = ee.Geometry(mapping(geometry))
-        reducer = ee.Reducer.sum() if self.reducer == "sum" else ee.Reducer.mean()
-        features = []
-        for s, e in periods:
-            stats = self.image(ee, s, e, region).reduceRegion(
-                reducer=reducer,
+        bands = []
+        for i, (s, e) in enumerate(periods):
+            img = self.image(ee, s, e, region)
+            names, new = (
+                (["value", "quality"], [f"v{i}", f"q{i}"]) if self.has_quality else (["value"], [f"v{i}"])
+            )
+            bands.append(img.select(names, new))
+        stats = (
+            ee.Image.cat(bands)
+            .reduceRegion(
+                reducer=ee.Reducer.sum() if self.reducer == "sum" else ee.Reducer.mean(),
                 geometry=region,
                 scale=self.scale if self.scale else self.native_scale(ee),
                 maxPixels=1e10,
                 tileScale=4,
             )
-            props = {"s": s.isoformat(), "value": stats.get("value")}
-            if self.has_quality:
-                props["quality"] = stats.get("quality")
-            features.append(ee.Feature(None, props))
-        result = ee.FeatureCollection(features).getInfo()["features"]
-        ends = dict(periods)
+            .getInfo()
+        )
         return [
-            {
-                "period_start": (s := date.fromisoformat(f["properties"]["s"])),
-                "period_end": ends[s],
-                "value": f["properties"].get("value"),
-                "quality": f["properties"].get("quality"),
-            }
-            for f in result
+            {"period_start": s, "period_end": e, "value": stats.get(f"v{i}"), "quality": stats.get(f"q{i}")}
+            for i, (s, e) in enumerate(periods)
         ]
 
     def native_scale(self, ee):
@@ -254,7 +268,44 @@ class Rainfall(GeeIndicator):
         return self._or_empty(ee, col, col.select("precipitation").sum().rename("value"))
 
 
+class DynamicWorldTrees(DynamicWorldBand):
+    """Tree cover share per year: shows regrowth, which the forest loss data cannot."""
+
+    indicator = "dw_trees"
+    band = "trees"
+
+    def periods(self, start, end):
+        return calendar_years(start, end)
+
+
+class ForestLossShare(GeeIndicator):
+    """Per cent of the area's year-2000 forest (canopy >= 30 %) lost in each year."""
+
+    indicator = "forest_loss_pct"
+    dataset = "UMD/hansen/global_forest_change_2025_v1_13"
+    start = date(2001, 1, 1)
+    end = date(2025, 12, 31)
+    scale = 30
+    has_quality = False
+
+    def periods(self, start, end):
+        return calendar_years(start, end)
+
+    def image(self, ee, s, e, region):
+        gfc = ee.Image(self.dataset)
+        lost = gfc.select("lossyear").eq(s.year - 2000).unmask(0)
+        return lost.updateMask(gfc.select("treecover2000").gte(30)).multiply(100).rename("value")
+
+
 GEE_INDICATORS = {
     cls.indicator: cls
-    for cls in (ModisDryNdvi, DynamicWorldCropsDry, DynamicWorldBuilt, BuildingDensity, Rainfall)
+    for cls in (
+        ModisDryNdvi,
+        DynamicWorldCropsDry,
+        DynamicWorldBuilt,
+        BuildingDensity,
+        Rainfall,
+        DynamicWorldTrees,
+        ForestLossShare,
+    )
 }

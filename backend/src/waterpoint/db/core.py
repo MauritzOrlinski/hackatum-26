@@ -74,6 +74,148 @@ CREATE TABLE IF NOT EXISTS water_point (
     loaded_at             TIMESTAMP NOT NULL
 );
 
+-- ---------------------------------------------------------------------------
+-- Sector-neutral model: who did what, where, when, and what changed there.
+-- ---------------------------------------------------------------------------
+
+-- Administrative areas (geoBoundaries). Outcomes that cannot be tied to a
+-- site are measured per region and shared between the organisations active
+-- there (see pipeline/attribution.py).
+CREATE TABLE IF NOT EXISTS region (
+    id      TEXT PRIMARY KEY,          -- geoBoundaries shapeID
+    country TEXT NOT NULL,             -- ISO3
+    level   INTEGER NOT NULL,          -- 1 = province/region, 2 = district/county
+    name    TEXT NOT NULL,
+    geom    GEOMETRY NOT NULL,         -- EPSG:4326, simplified
+    source  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS organisation (
+    id       TEXT PRIMARY KEY,         -- IATI organisation ref, else 'name:<normalised name>'
+    name     TEXT NOT NULL,
+    org_type TEXT,                     -- 'ngo' | 'government' | 'multilateral' | 'private' | 'academic' | 'other'
+    iati_type_code TEXT,
+    source   TEXT NOT NULL
+);
+
+-- One row per (activity, sector, place). A site-level record from a sector
+-- registry (a well, a mini-grid, a net distribution) is one row; an IATI
+-- activity becomes one row per sector and reported location.
+CREATE TABLE IF NOT EXISTS intervention (
+    id                 TEXT PRIMARY KEY,
+    sector             TEXT NOT NULL,   -- 'water' | 'forest' | 'malaria' | 'energy' | 'other'
+    source             TEXT NOT NULL,   -- 'iati' | 'amf' | ...
+    source_id          TEXT NOT NULL,   -- id in the source (e.g. iati-identifier)
+    title              TEXT,
+    organisation_id    TEXT,            -- who carried it out (implementer if known, else reporter)
+    org_role           TEXT,            -- 'implementing' | 'reporting' | 'operator' | ...
+    country            TEXT NOT NULL,   -- ISO3
+    lat                DOUBLE,
+    lon                DOUBLE,
+    location_name      TEXT,
+    location_precision TEXT NOT NULL,   -- 'point' | 'place' | 'area' | 'country'
+    region_id          TEXT,            -- level-2 region containing the point, if any
+    start_date         DATE,
+    end_date           DATE,
+    budget_usd         DOUBLE,          -- this row's share of the activity budget
+    meta               JSON
+);
+
+-- Boundary of an intervention that covers an area (a forest project), simplified.
+CREATE TABLE IF NOT EXISTS intervention_area (
+    intervention_id TEXT PRIMARY KEY,
+    geom            GEOMETRY NOT NULL,  -- EPSG:4326
+    area_km2        DOUBLE,
+    parts           INTEGER,            -- number of separate polygons
+    vertices        INTEGER
+);
+
+-- Every organisation named on an activity, with its role (an activity often
+-- has a funder, an intermediary and an implementer).
+CREATE TABLE IF NOT EXISTS intervention_org (
+    source          TEXT NOT NULL,
+    source_id       TEXT NOT NULL,
+    organisation_id TEXT NOT NULL,
+    role            TEXT NOT NULL,      -- 'reporting' | 'funding' | 'accountable' | 'extending' | 'implementing'
+    PRIMARY KEY (source, source_id, organisation_id, role)
+);
+
+-- Outcome and context measurements per region and period.
+CREATE TABLE IF NOT EXISTS region_indicator (
+    region_id    TEXT NOT NULL,
+    indicator    TEXT NOT NULL,
+    period_start DATE NOT NULL,
+    period_end   DATE NOT NULL,
+    value        DOUBLE,
+    source       TEXT NOT NULL,
+    computed_at  TIMESTAMP NOT NULL,
+    PRIMARY KEY (region_id, indicator, period_start)
+);
+
+-- Measurements that are not ours to compute: a survey at a place and date, or a
+-- survey estimate for a named area. `area_name` is the source's own area label
+-- when there are no coordinates (DHS survey regions differ from our regions).
+CREATE TABLE IF NOT EXISTS observation (
+    id           TEXT PRIMARY KEY,
+    indicator    TEXT NOT NULL,
+    country      TEXT NOT NULL,        -- ISO3
+    lat          DOUBLE,
+    lon          DOUBLE,
+    area_name    TEXT,
+    period_start DATE NOT NULL,
+    period_end   DATE NOT NULL,
+    value        DOUBLE,
+    sample_size  DOUBLE,
+    region_id    TEXT,                 -- level-2 region containing the point, if any
+    source       TEXT NOT NULL,
+    meta         JSON
+);
+
+-- Who shares a region's outcome in a sector, and with what weight.
+--
+-- A regional outcome (forest loss in a district, say) cannot be tied to one
+-- organisation, so it is shared between the organisations with located
+-- activities there: by reported budget when every one of them reports a
+-- budget (`share_method` = 'budget'), otherwise equally ('equal'). This is a
+-- sharing rule, not attribution: it says nothing about who caused what.
+--
+-- Rules: implementers stand for an activity, the reporter only when no
+-- implementer is named; an activity's budget is divided equally between its
+-- implementers; coordinates shared by 25 or more activities are treated as
+-- placeholders (a capital, a head office) and left out.
+CREATE OR REPLACE VIEW region_sector_org AS
+WITH located AS (
+    SELECT * FROM intervention
+    WHERE region_id IS NOT NULL
+      AND coalesce(TRY_CAST(json_extract(meta, '$.coordinate_shared_by') AS INTEGER), 1) < 25
+),
+actors AS (
+    SELECT l.id, l.region_id, l.sector, l.source_id, l.budget_usd, l.start_date, l.end_date,
+           coalesce(io.organisation_id, l.organisation_id) AS organisation_id,
+           count(*) OVER (PARTITION BY l.id) AS n_actors
+    FROM located l
+    LEFT JOIN intervention_org io
+           ON io.source = l.source AND io.source_id = l.source_id AND io.role = 'implementing'
+),
+per_org AS (
+    SELECT region_id, sector, organisation_id,
+           count(DISTINCT source_id) AS n_activities,
+           sum(budget_usd / n_actors) AS budget_usd,
+           count(*) FILTER (WHERE budget_usd IS NULL) AS rows_without_budget,
+           min(start_date) AS first_start,
+           max(end_date) AS last_end
+    FROM actors
+    WHERE organisation_id IS NOT NULL
+    GROUP BY ALL
+)
+SELECT region_id, sector, organisation_id, n_activities, budget_usd, first_start, last_end,
+       CASE WHEN bool_and(rows_without_budget = 0) OVER w THEN 'budget' ELSE 'equal' END AS share_method,
+       CASE WHEN bool_and(rows_without_budget = 0) OVER w
+            THEN budget_usd / sum(budget_usd) OVER w
+            ELSE 1.0 / count(*) OVER w END AS share
+FROM per_org
+WINDOW w AS (PARTITION BY region_id, sector);
+
 CREATE TABLE IF NOT EXISTS pipeline_run (
     id          TEXT PRIMARY KEY,
     started_at  TIMESTAMP NOT NULL,
@@ -92,16 +234,18 @@ def _now() -> datetime:
 @contextmanager
 def connect(read_only: bool = False):
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    for attempt in range(10):
+    # Another process may hold the file lock for a while (a bulk load, say);
+    # wait up to two minutes for it.
+    for attempt in range(240):
         try:
             con = duckdb.connect(str(config.DB_PATH), read_only=read_only)
             break
-        except duckdb.IOException:  # another process holds the file lock
-            if attempt == 9:
+        except duckdb.IOException:
+            if attempt == 239:
                 raise
-            time.sleep(0.3)
+            time.sleep(0.5)
     try:
-        con.execute("INSTALL spatial; LOAD spatial;")
+        con.execute("INSTALL spatial; LOAD spatial; SET geometry_always_xy = true;")  # lon, lat order
         yield con
     finally:
         con.close()
@@ -138,10 +282,13 @@ def _aoi_dict(row) -> dict:
 
 
 def list_aois(con, selector: str = "all") -> list[dict]:
-    """AOIs matching `selector`: 'all', an aoi id, or a parent point id."""
+    """AOIs matching `selector`: 'all', an aoi id, a parent point id, or 'sector:<name>'."""
     sql = f"SELECT {AOI_COLUMNS} FROM aoi"
     params = []
-    if selector != "all":
+    if selector.startswith("sector:"):
+        sql += " WHERE json_extract_string(meta, '$.sector') = ?"
+        params = [selector.removeprefix("sector:")]
+    elif selector != "all":
         sql += " WHERE id = ? OR parent_point_id = ?"
         params = [selector, selector]
     return [_aoi_dict(r) for r in con.execute(sql + " ORDER BY id", params).fetchall()]

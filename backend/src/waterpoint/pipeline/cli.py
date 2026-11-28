@@ -56,6 +56,93 @@ def remove_points(point_ids: list[str] = typer.Argument(..., help="Point ids (se
     typer.echo(f"removed {run.remove_points(point_ids)} AOIs")
 
 
+@app.command("load-regions")
+def load_regions(
+    countries: list[str] = typer.Option(
+        None, "--country", help="ISO3 code, repeatable [default: UGA KEN TZA RWA ETH]"
+    ),
+    refresh: bool = typer.Option(False, help="Download again instead of using the cached copy"),
+) -> None:
+    """Load district and province boundaries (geoBoundaries) into the region table."""
+    from waterpoint.pipeline import regions
+
+    n = regions.load_regions(countries or None, refresh, echo=typer.echo)
+    typer.echo(f"loaded {n} regions")
+
+
+@app.command("load-iati")
+def load_iati(
+    countries: list[str] = typer.Option(
+        None, "--country", help="ISO3 code, repeatable [default: UGA KEN TZA RWA ETH]"
+    ),
+    refresh: bool = typer.Option(False, help="Download again instead of using the cached copy"),
+) -> None:
+    """Load IATI aid activities (who works where, in which sector) as interventions."""
+    from waterpoint.pipeline import iati
+
+    n = iati.load_iati(countries or None, refresh, echo=typer.echo)
+    typer.echo(f"loaded {n} intervention rows from IATI")
+
+
+@app.command("compute-regions")
+def compute_regions(
+    indicator: str = typer.Option(..., help="forest | ntl_mean | ndvi_mean | rain_mm | population | all"),
+    countries: list[str] = typer.Option(
+        None, "--country", help="ISO3 code, repeatable [default: all loaded]"
+    ),
+    workers: int = typer.Option(3, help="Districts computed in parallel"),
+) -> None:
+    """Compute yearly outcome and context indicators per district in Earth Engine (resumable)."""
+    from waterpoint.pipeline import region_indicators
+
+    names = list(region_indicators.INDICATORS) if indicator == "all" else [indicator]
+    failed = 0
+    for name in names:
+        failed += region_indicators.compute_regions(
+            name, countries or None, workers=workers, echo=typer.echo
+        )[1]
+    if failed:
+        raise typer.Exit(code=1)
+
+
+@app.command("load-forest")
+def load_forest(
+    refresh: bool = typer.Option(False, help="Download again instead of using the cached copy"),
+) -> None:
+    """Load forest carbon projects (reforestation, avoided deforestation) as interventions."""
+    from waterpoint.pipeline import forest
+
+    typer.echo(f"loaded {forest.load_forest_projects(refresh, echo=typer.echo)} forest projects")
+    typer.echo(
+        f"created sites and control rings for {forest.add_forest_aois(echo=typer.echo)} project boundaries"
+    )
+
+
+@app.command("load-malaria")
+def load_malaria(
+    refresh: bool = typer.Option(False, help="Download again instead of using the cached copy"),
+) -> None:
+    """Load net distributions (AMF), survey observations (MAP, DHS) and modelled malaria maps per district."""
+    from waterpoint.pipeline import malaria
+
+    malaria.load_amf(refresh, echo=typer.echo)
+    malaria.load_survey_points(echo=typer.echo, refresh=refresh)
+    malaria.load_dhs(echo=typer.echo, refresh=refresh)
+    malaria.load_map_rasters(refresh=refresh, echo=typer.echo)
+
+
+@app.command("load-energy")
+def load_energy(
+    refresh: bool = typer.Option(False, help="Download again instead of using the cached copy"),
+) -> None:
+    """Load mini-grids and small power plants (WRI Energy Access Explorer) as interventions."""
+    from waterpoint.pipeline import energy
+
+    typer.echo(f"loaded {energy.load_energy_sites(refresh, echo=typer.echo)} electrification sites")
+    n = run.add_intervention_aois("energy", min_start_year=2015)  # night lights start in 2014
+    typer.echo(f"created sites and control rings for {n} sites that started in 2015 or later")
+
+
 @app.command()
 def compute(
     indicator: str = typer.Option(..., help=" | ".join(run.INDICATORS)),

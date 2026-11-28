@@ -62,6 +62,7 @@ def init_ee() -> None:
 class ViirsMonthlyNtl:
     indicator = "ntl"
     source = f"gee/{DATASET}"
+    start = date(2014, 1, 1)  # the stray-light corrected series begins in 2014
 
     def __init__(self, cache_dir: Path):
         self.cache_dir = Path(cache_dir) / "viirs_ntl"
