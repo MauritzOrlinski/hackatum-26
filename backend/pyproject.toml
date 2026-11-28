@@ -47,5 +47,10 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 110
 
+# The random-walk module comes from a collaborator's branch; its style is left as it is.
+[tool.ruff.lint.per-file-ignores]
+"src/waterpoint/pipeline/markov.py" = ["BLE001", "S110", "UP017", "UP035", "I001", "ISC004", "C408"]
+"tests/test_markov.py" = ["BLE001", "S110", "UP017", "UP035", "I001", "ISC004", "C408"]
+
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["typer.Option", "typer.Argument"]

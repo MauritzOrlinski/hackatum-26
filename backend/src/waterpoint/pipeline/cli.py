@@ -85,6 +85,51 @@ def load_iati(
     typer.echo(f"loaded {n} intervention rows from IATI")
 
 
+def _bbox(text: str | None):
+    from waterpoint.pipeline import markov
+
+    return markov.parse_bbox(text) if text else None
+
+
+@app.command("compute-walk-accessibility")
+def compute_walk_accessibility(
+    country: str = typer.Option(..., help="ISO2 code, e.g. UG; names the cached road graph"),
+    bbox: str = typer.Option(None, help='"minx,miny,maxx,maxy"; without it, the whole country'),
+    n_walks: int = typer.Option(500, help="Random walks per site"),
+    max_steps: int = typer.Option(200, help="Moves per walk"),
+) -> None:
+    """Random-walk accessibility of libraries from the analysed sites, one snapshot
+    (pipeline/markov.py). A whole country is usually too large to download; use --bbox."""
+    from waterpoint.db import core as db
+    from waterpoint.pipeline import markov
+
+    with db.connect() as con:
+        typer.echo(markov.compute_walk_accessibility(con, country, n_walks, max_steps, _bbox(bbox)))
+
+
+@app.command("compute-walk-accessibility-by-year")
+def compute_walk_accessibility_by_year(
+    country: str = typer.Option(..., help="ISO2 code, e.g. UG; names the cached road graph"),
+    years: str = typer.Option("2016-2026", help="First and last year, e.g. 2016-2026"),
+    bbox: str = typer.Option(None, help='"minx,miny,maxx,maxy"; without it, the whole country'),
+    n_walks: int = typer.Option(500, help="Random walks per site"),
+    max_steps: int = typer.Option(200, help="Moves per walk"),
+) -> None:
+    """The same per year, with the libraries OpenStreetMap had at the end of each year
+    (from the ohsome API)."""
+    from waterpoint.db import core as db
+    from waterpoint.pipeline import markov
+
+    first, _, last = years.partition("-")
+    span = range(int(first), int(last or first) + 1)
+    with db.connect() as con:
+        typer.echo(
+            markov.compute_walk_accessibility_by_year(
+                con, country, span, n_walks=n_walks, max_steps=max_steps, bbox=_bbox(bbox)
+            )
+        )
+
+
 @app.command("load-ngo")
 def load_ngo() -> None:
     """Load the cleaned NGO activity dataset (data/ngo/) into the map's activity layer."""
