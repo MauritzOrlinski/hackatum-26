@@ -14,6 +14,8 @@ export type Indicator =
   | "forest_loss_pct";
 
 export type Sector = "water" | "forest" | "energy";
+/** Sectors the map can show activity for; "other" has no measured outcome. */
+export type MapSector = Sector | "other";
 
 export interface AoiProperties {
   id: string;
@@ -54,7 +56,9 @@ export interface Timeseries {
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`/api${path}`);
   if (!res.ok) {
-    throw new Error(`${path} failed with ${res.status}. Is the backend running on port 8000?`);
+    throw new Error(
+      `${path} failed with ${res.status}. Is the backend running on port 8000?`,
+    );
   }
   return res.json();
 }
@@ -62,7 +66,9 @@ async function get<T>(path: string): Promise<T> {
 export const fetchAois = () => get<AoiCollection>("/aois");
 
 export const fetchTimeseries = (aoiId: string, indicator: Indicator) =>
-  get<Timeseries>(`/aois/${encodeURIComponent(aoiId)}/timeseries?indicator=${indicator}`);
+  get<Timeseries>(
+    `/aois/${encodeURIComponent(aoiId)}/timeseries?indicator=${indicator}`,
+  );
 
 export interface WaterPointDetail {
   wpdx_id: string;
@@ -136,11 +142,14 @@ export interface OrganisationFilter {
 export const fetchOrganisations = (f: OrganisationFilter) => {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(f)) if (v) params.set(k, String(v));
-  return get<{ total: number; organisations: OrganisationRow[] }>(`/organisations?${params}`);
+  return get<{ total: number; organisations: OrganisationRow[] }>(
+    `/organisations?${params}`,
+  );
 };
 
 /** "reported" is a registry count; the other three are verdicts on an estimate. */
-export type Evidence = "reported" | "evidence found" | "inconclusive" | "no evidence";
+export type Evidence =
+  "reported" | "evidence found" | "inconclusive" | "no evidence";
 
 export interface SiteEstimate {
   site_id: string;
@@ -156,8 +165,9 @@ export interface SiteEstimate {
 
 export interface Estimate {
   sector: string;
-  /** output: counted in a registry; site: against a comparison ring; district: against the country. */
-  level: "output" | "site" | "district";
+  /** output: counted in a registry; peers: against other organisations' points nearby;
+   *  site: against a comparison ring; district: against the country. */
+  level: "output" | "peers" | "site" | "district";
   metric: string;
   value: number;
   unit: string;
@@ -217,6 +227,6 @@ export interface OrganisationProfile {
 
 // Organisation ids can contain slashes; the backend route takes the rest of the path.
 export const fetchOrganisation = (id: string) =>
-  get<OrganisationProfile>(`/organisations/${id.split("/").map(encodeURIComponent).join("/")}`);
-
-export const organisationPath = (id: string) => `/ngo?id=${encodeURIComponent(id)}`;
+  get<OrganisationProfile>(
+    `/organisations/${id.split("/").map(encodeURIComponent).join("/")}`,
+  );

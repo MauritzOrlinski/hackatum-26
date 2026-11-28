@@ -11,9 +11,14 @@ import {
 } from "recharts";
 
 import type { Timeseries } from "~/lib/api";
-
-const SITE_COLOR = "#257de0";
-const CONTROL_COLOR = "#f47230";
+import {
+  CONTROL_COLOR,
+  INK,
+  LINE,
+  MUTED,
+  SITE_COLOR,
+  SURFACE,
+} from "~/lib/theme";
 
 interface Point {
   t: number; // middle of the period, ms
@@ -77,7 +82,7 @@ export function SeriesChart({
   const points = toPoints(data, periodLabel);
   if (!points.some((p) => p.site !== null || p.control !== null)) {
     return (
-      <p className="rounded bg-gray-50 p-3 text-sm text-gray-600">
+      <p className="rounded-xl bg-canvas px-4 py-3 text-xs text-muted">
         {emptyHint}
       </p>
     );
@@ -105,7 +110,7 @@ export function SeriesChart({
         data={points}
         margin={{ top: 18, right: 12, bottom: 0, left: 0 }}
       >
-        <CartesianGrid stroke="#e7e7e7" vertical={false} />
+        <CartesianGrid stroke={LINE} vertical={false} />
         <XAxis
           dataKey="t"
           type="number"
@@ -113,15 +118,15 @@ export function SeriesChart({
           domain={[axisStart, end]}
           ticks={yearTicks}
           tickFormatter={(t: number) => String(new Date(t).getUTCFullYear())}
-          tick={{ fontSize: 11, fill: "#6b6b6b" }}
-          stroke="#c9c9c9"
+          tick={{ fontSize: 11, fill: MUTED }}
+          stroke={LINE}
         />
         <YAxis
           width={44}
           domain={["auto", "auto"]}
           tickFormatter={fmt}
-          tick={{ fontSize: 11, fill: "#6b6b6b" }}
-          stroke="#c9c9c9"
+          tick={{ fontSize: 11, fill: MUTED }}
+          stroke={LINE}
         />
         <Tooltip
           labelFormatter={(_, payload) => payload?.[0]?.payload?.label ?? ""}
@@ -129,24 +134,29 @@ export function SeriesChart({
             `${fmt(Number(value))}${unit ? ` ${unit}` : ""}`,
             name,
           ]}
-          contentStyle={{ fontSize: 12 }}
+          contentStyle={{
+            fontSize: 12,
+            borderRadius: 10,
+            border: `1px solid ${LINE}`,
+            boxShadow: "0 8px 24px -8px rgb(20 22 26 / 0.18)",
+          }}
         />
         <Legend
           iconType="plainline"
           itemSorter={null}
           wrapperStyle={{ fontSize: 12 }}
-          formatter={(name) => <span style={{ color: "#1a1a1a" }}>{name}</span>}
+          formatter={(name) => <span style={{ color: INK }}>{name}</span>}
         />
         {install !== null && (
           <ReferenceLine
             x={install}
-            stroke="#1a1a1a"
+            stroke={INK}
             strokeDasharray="4 3"
             label={{
               value: installLabel,
               position: "top",
               fontSize: 11,
-              fill: "#1a1a1a",
+              fill: INK,
             }}
           />
         )}
@@ -157,7 +167,7 @@ export function SeriesChart({
           strokeWidth={2}
           dot={
             showDots
-              ? { r: 4, fill: SITE_COLOR, stroke: "#fff", strokeWidth: 2 }
+              ? { r: 4, fill: SITE_COLOR, stroke: SURFACE, strokeWidth: 2 }
               : false
           }
           isAnimationActive={false}
@@ -169,7 +179,7 @@ export function SeriesChart({
           strokeWidth={2}
           dot={
             showDots
-              ? { r: 4, fill: CONTROL_COLOR, stroke: "#fff", strokeWidth: 2 }
+              ? { r: 4, fill: CONTROL_COLOR, stroke: SURFACE, strokeWidth: 2 }
               : false
           }
           isAnimationActive={false}

@@ -22,6 +22,7 @@ from pathlib import Path
 import pandas as pd
 
 from waterpoint import config
+from waterpoint.countries import iso3_of
 from waterpoint.db import core as db
 
 PORTAL = "https://data.waterpointdata.org"
@@ -156,6 +157,10 @@ def load_all(refresh: bool = False, echo=print) -> int:
     return total
 
 
+def _sql_text(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
 def water_points_to_interventions(countries: list[str] | None = None, echo=print) -> int:
     """Copy WPDx water points into `intervention` (sector 'water') so that water is
     traceable to organisations the same way as the other sectors.
@@ -166,7 +171,11 @@ def water_points_to_interventions(countries: list[str] | None = None, echo=print
     """
     from waterpoint.pipeline.regions import COUNTRIES
 
-    names = {"Uganda": "UGA", "Kenya": "KEN", "Tanzania": "TZA", "Rwanda": "RWA", "Ethiopia": "ETH"}
+    db.init_db()
+    with db.connect(read_only=True) as con:
+        spelled = [r[0] for r in con.execute("SELECT DISTINCT country FROM water_point").fetchall()]
+    # WPDx country name -> ISO3, for the African countries (WPDx also covers a few elsewhere)
+    names = {n: iso3 for n in spelled if (iso3 := iso3_of(n))}
     wanted = [n for n, iso3 in names.items() if iso3 in (countries or list(COUNTRIES))]
     unusable = _sql_list(UNINFORMATIVE_INSTALLERS)
     db.init_db()
@@ -176,7 +185,7 @@ def water_points_to_interventions(countries: list[str] | None = None, echo=print
             f"""CREATE OR REPLACE TEMP TABLE wp AS
                 SELECT w.*, {ORG_TYPE_SQL} AS org_type_guess,
                        installer IS NOT NULL AND lower(installer) NOT IN {unusable} AS has_installer,
-                       CASE country {" ".join(f"WHEN '{n}' THEN '{i}'" for n, i in names.items())} END AS iso3
+                       CASE country {" ".join(f"WHEN {_sql_text(n)} THEN '{i}'" for n, i in names.items())} END AS iso3
                 FROM water_point w WHERE list_contains(?, country)""",
             [wanted],
         )

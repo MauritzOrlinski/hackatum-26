@@ -8,7 +8,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from waterpoint import config, impact
+from waterpoint import config, heatmap, impact
 from waterpoint.db import core as db
 from waterpoint.pipeline.run import INDICATORS
 from waterpoint.pipeline.wpdx import ORG_TYPE_SQL
@@ -20,7 +20,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Water point indicators", lifespan=lifespan)
+app = FastAPI(title="NGeo", lifespan=lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1000)  # /water-points is ~9 MB uncompressed
 router = APIRouter()
 
@@ -93,37 +93,47 @@ def timeseries(aoi_id: str, indicator: str = Query(...)) -> dict:
 _water_points_cache: dict = {}  # database file mtime -> serialized GeoJSON
 
 
+def _water_point_features(rows) -> str:
+    features = [
+        {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [lon, lat]},
+            "properties": {
+                "id": wpdx_id,
+                "status_id": status_id,
+                "install_year": year,
+                "org_type": org_type,  # 'government' | 'ngo', see pipeline/wpdx.py
+            },
+        }
+        for wpdx_id, lon, lat, status_id, year, org_type in rows
+    ]
+    return json.dumps({"type": "FeatureCollection", "features": features}, separators=(",", ":"))
+
+
 @router.get("/water-points")
-def water_points() -> Response:
+def water_points(org: list[str] = Query([])) -> Response:  # noqa: B008
     """Every WPDx water point as slim GeoJSON (id, status_id, install_year, org_type) for the map.
 
-    The body is built once per database version and reused; details of a single
-    point come from /water-points/{wpdx_id}.
+    With `org` (may be repeated), only the points linked to those organisations.
+    The full body is built once per database version and reused; details of a
+    single point come from /water-points/{wpdx_id}.
     """
+    columns = f"wpdx_id, round(lon, 5), round(lat, 5), status_id, install_year, {ORG_TYPE_SQL}"
+    if org:
+        with db.connect(read_only=True) as con:
+            rows = con.execute(
+                f"""SELECT {columns} FROM water_point
+                    WHERE wpdx_id IN (SELECT source_id FROM intervention WHERE source = 'wpdx'
+                                      AND organisation_id IN ({", ".join("?" * len(org))}))""",
+                org,
+            ).fetchall()
+        return Response(_water_point_features(rows), media_type="application/geo+json")
     version = config.DB_PATH.stat().st_mtime
     if version not in _water_points_cache:
         with db.connect(read_only=True) as con:
-            rows = con.execute(
-                f"""SELECT wpdx_id, round(lon, 5), round(lat, 5), status_id, install_year, {ORG_TYPE_SQL}
-                    FROM water_point"""
-            ).fetchall()
-        features = [
-            {
-                "type": "Feature",
-                "geometry": {"type": "Point", "coordinates": [lon, lat]},
-                "properties": {
-                    "id": wpdx_id,
-                    "status_id": status_id,
-                    "install_year": year,
-                    "org_type": org_type,  # 'government' | 'ngo', see pipeline/wpdx.py
-                },
-            }
-            for wpdx_id, lon, lat, status_id, year, org_type in rows
-        ]
+            rows = con.execute(f"SELECT {columns} FROM water_point").fetchall()
         _water_points_cache.clear()
-        _water_points_cache[version] = json.dumps(
-            {"type": "FeatureCollection", "features": features}, separators=(",", ":")
-        )
+        _water_points_cache[version] = _water_point_features(rows)
     return Response(_water_points_cache[version], media_type="application/geo+json")
 
 
@@ -156,13 +166,12 @@ def region_at(lon: float, lat: float) -> dict:
     with db.connect(read_only=True) as con:
         region = con.execute(
             """SELECT id, country, name FROM region
-               WHERE level = 2 AND ST_Contains(geom, ST_Point(?, ?)) LIMIT 1""",
+               WHERE ST_Contains(geom, ST_Point(?, ?))
+               ORDER BY level DESC LIMIT 1  -- the district, or the province where there are none""",
             [lon, lat],
         ).fetchone()
         if region is None:
-            raise HTTPException(
-                404, "no district at this location (only five East African countries are loaded)"
-            )
+            raise HTTPException(404, "no district at this location (districts are loaded for Africa)")
         region_id = region[0]
         indicators: dict[str, list] = {}
         for indicator, year, value in con.execute(
@@ -193,6 +202,46 @@ def region_at(lon: float, lat: float) -> dict:
         "organisations": organisations,
         "located_interventions": dict(sites),
     }
+
+
+@router.get("/heatmap/{layer}")
+def heatmap_layer(
+    layer: str,
+    sectors: str | None = None,
+    org: list[str] = Query([]),  # noqa: B008
+    mode: str = "change",
+) -> Response:
+    """Weighted grid points for the map's heat layers: `activity` or `outcome`
+    (see waterpoint/heatmap.py).
+
+    `sectors` is a comma-separated choice of water, forest, energy and, for the
+    activity only, other (default: all).
+    `org` may be repeated and limits the activity to those organisations; the
+    outcome is measured per district and cannot be limited to an organisation.
+    `mode` chooses what the outcome shows: `change` (improvement over time), `state`
+    (current night-light brightness as a stand-in for economic activity) or `wealth`
+    (Relative Wealth Index, ranked within each country).
+    """
+    if layer not in ("activity", "outcome"):
+        raise HTTPException(404, "layer is 'activity' or 'outcome'")
+    if mode not in heatmap.MODES:
+        raise HTTPException(422, "mode is 'change', 'state' or 'wealth'")
+    chosen = None if sectors is None else sectors.split(",")
+    with db.connect(read_only=True) as con:
+        if layer == "activity":
+            body = heatmap.activity_geojson(con, chosen, org)
+        else:
+            body = heatmap.outcome_geojson(con, chosen, mode)
+    return Response(body, media_type="application/geo+json")
+
+
+@router.get("/financial-points")
+def financial_points() -> Response:
+    """Banks, ATMs, mobile money agents and similar places from OpenStreetMap as GeoJSON
+    (category, name), written by pipeline/econ.py. Empty until that has run."""
+    path = config.DATA_DIR / "econ" / "financial_access_points.geojson"
+    body = path.read_text() if path.exists() else '{"type":"FeatureCollection","features":[]}'
+    return Response(body, media_type="application/geo+json")
 
 
 @router.get("/organisations")

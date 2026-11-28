@@ -35,7 +35,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from waterpoint import config
+from waterpoint import config, countries
 from waterpoint.db import core as db
 from waterpoint.pipeline.regions import COUNTRIES
 
@@ -61,10 +61,8 @@ ROLES = {
     "Accountable": "accountable",
     "Extending": "extending",
 }
-COUNTRY_NAMES = {
-    "UG": {"uganda"}, "KE": {"kenya"}, "TZ": {"tanzania", "united republic of tanzania", "tanzania, united republic of"},
-    "RW": {"rwanda"}, "ET": {"ethiopia"},
-}  # fmt: skip
+# A "location" with one of these names is just the country, not a place in it.
+COUNTRY_NAMES = {iso2: countries.names_of(iso3) for iso3, iso2 in COUNTRIES.items()}
 
 
 # Organisations that republish other people's activities (with coordinates added)

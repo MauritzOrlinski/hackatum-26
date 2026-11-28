@@ -85,6 +85,14 @@ def load_iati(
     typer.echo(f"loaded {n} intervention rows from IATI")
 
 
+@app.command("load-ngo")
+def load_ngo() -> None:
+    """Load the cleaned NGO activity dataset (data/ngo/) into the map's activity layer."""
+    from waterpoint.pipeline import ngo_load
+
+    typer.echo(f"loaded {ngo_load.load_ngo(echo=typer.echo)} NGO activity rows")
+
+
 @app.command("compute-regions")
 def compute_regions(
     indicator: str = typer.Option(..., help="forest | ntl_mean | ndvi_mean | rain_mm | population | all"),
@@ -92,6 +100,9 @@ def compute_regions(
         None, "--country", help="ISO3 code, repeatable [default: all loaded]"
     ),
     workers: int = typer.Option(3, help="Districts computed in parallel"),
+    level: int = typer.Option(
+        2, help="2 = districts; 1 = provinces, for countries without district boundaries"
+    ),
 ) -> None:
     """Compute yearly outcome and context indicators per district in Earth Engine (resumable)."""
     from waterpoint.pipeline import region_indicators
@@ -100,7 +111,7 @@ def compute_regions(
     failed = 0
     for name in names:
         failed += region_indicators.compute_regions(
-            name, countries or None, workers=workers, echo=typer.echo
+            name, countries or None, level=level, workers=workers, echo=typer.echo
         )[1]
     if failed:
         raise typer.Exit(code=1)
