@@ -1,4 +1,4 @@
-import { NavLink, useLocation } from "react-router";
+import { NavLink } from "react-router";
 
 import { MAP_PATH, MARKET_PATH } from "~/lib/paths";
 import { APP_NAME } from "~/lib/theme";
@@ -10,12 +10,9 @@ const NAV = [
 
 /** Bar at the top of every page: product name and the two sections, map and market. */
 export function AppHeader() {
-  // the map page is dark, the header follows it
-  const onMap = useLocation().pathname === MAP_PATH;
+  // dark on every page, so the bar does not change when you switch between map and market
   return (
-    <header
-      className={`${onMap ? "theme-dark " : ""}sticky top-0 z-20 flex h-14 items-center gap-6 border-b border-line bg-surface/85 px-4 backdrop-blur sm:px-6`}
-    >
+    <header className="theme-dark sticky top-0 z-20 flex h-14 items-center gap-6 border-b border-line bg-surface px-4 sm:px-6">
       <NavLink
         to={MAP_PATH}
         className="text-[15px] font-semibold tracking-tight"
