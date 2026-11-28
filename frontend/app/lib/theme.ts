@@ -13,3 +13,6 @@ export const MAP_HALO = "#0c0c0c";
 
 /** Name of the product, shown in the header and the browser tab. */
 export const APP_NAME = "NGeo";
+
+/** What is on screen before anything has loaded: the dark of the map, never white. */
+export const PAGE_LOADING_BACKGROUND = "#0c0c0c";

@@ -264,13 +264,14 @@ def _now() -> datetime:
 @contextmanager
 def connect(read_only: bool = False):
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    # Another process may hold the file lock for a while (a bulk load, say);
-    # wait up to two minutes for it.
+    # Another process may hold the file lock for a while (a bulk load, say), and inside one
+    # process DuckDB refuses a read-only and a writing connection at the same moment (a
+    # visitor loading the map while another submits a quote). Wait up to two minutes for either.
     for attempt in range(240):
         try:
             con = duckdb.connect(str(config.DB_PATH), read_only=read_only)
             break
-        except duckdb.IOException:
+        except (duckdb.IOException, duckdb.ConnectionException):
             if attempt == 239:
                 raise
             time.sleep(0.5)

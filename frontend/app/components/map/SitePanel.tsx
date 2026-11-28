@@ -15,7 +15,7 @@ import { useAsync } from "~/lib/useAsync";
 
 import { AccessCard } from "./AccessCard";
 import { GROUPS, PERIOD_LABEL, chartsFor } from "./siteCharts";
-import { WATER_STATUS } from "./waterPointLayer";
+import { WATER_STATUS } from "./palette";
 
 /** How a sector's sites are described in the chart legends and the start marker. */
 const WORDING: Record<

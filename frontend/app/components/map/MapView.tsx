@@ -9,14 +9,21 @@ import { SHEET_CLEARANCE_PX } from "~/components/ui/Sheet";
 import type { AoiCollection, MapSector } from "~/lib/api";
 
 import {
-  type OutcomeMode,
   addHeatLayers,
+  fetchHeat,
   setHeatFilter,
   setHeatLayerVisible,
 } from "./heatLayers";
-import { SITE_CLICK_LAYERS, addSiteLayers, boundsOfSite } from "./siteLayers";
+import {
+  SITE_CLICK_LAYERS,
+  addSiteLayers,
+  boundsOfSite,
+  setSites,
+} from "./siteLayers";
 import { addFinancialLayer, setFinancialVisible } from "./financialLayer";
-import { DETAIL_ZOOM } from "./zoom";
+import { addLandLayer } from "./landLayer";
+import type { OutcomeMode } from "./palette";
+import { AFRICA, AFRICA_PADDING, DETAIL_ZOOM } from "./zoom";
 import {
   WATER_POINT_LAYER,
   addWaterPointLayers,
@@ -28,8 +35,6 @@ import {
 maplibregl.setWorkerUrl(workerUrl);
 
 const BASEMAP = "https://tiles.openfreemap.org/styles/dark";
-/** Africa with its islands, from Cabo Verde to Mauritius (west, south, east, north). */
-const AFRICA: [number, number, number, number] = [-26, -36, 60, 38.5];
 
 /**
  * Limit the map to Africa: zoomed out all the way, the whole continent fits the
@@ -40,7 +45,7 @@ function lockToAfrica(map: maplibregl.Map, reset: boolean) {
   const before = { center: map.getCenter(), zoom: map.getZoom() };
   map.setMaxBounds(null);
   map.setMinZoom(0);
-  const whole = map.cameraForBounds(AFRICA, { padding: 24 });
+  const whole = map.cameraForBounds(AFRICA, { padding: AFRICA_PADDING });
   if (!whole) return;
   map.jumpTo(whole);
   map.setMaxBounds(map.getBounds()); // exactly what is visible now
@@ -66,6 +71,8 @@ interface Props {
   onMapClick: (lon: number, lat: number) => void;
   /** Called when single sites and water points become visible or disappear. */
   onDetailChange: (zoomedIn: boolean) => void;
+  /** Called once, when the map has drawn its first picture of Africa. */
+  onReady: () => void;
 }
 
 /** The latest value of a prop, readable from map event handlers set up once. */
@@ -90,22 +97,26 @@ export function MapView({
   onSelect,
   onMapClick,
   onDetailChange,
+  onReady,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const selectedAtMount = useRef(selectedPointId);
   const onSelectRef = useLatest(onSelect);
   const onMapClickRef = useLatest(onMapClick);
   const onDetailChangeRef = useLatest(onDetailChange);
+  const onReadyRef = useLatest(onReady);
   const filterRef = useLatest({ sectors, orgIds, outcomeMode });
   const showActivityRef = useLatest(showActivity);
   const showOutcomeRef = useLatest(showOutcome);
   const showWaterPointsRef = useLatest(showWaterPoints);
   const showFinancialRef = useLatest(showFinancial);
   const ngoOnlyRef = useLatest(ngoOnly);
+  const aoisRef = useLatest(aois);
 
   useEffect(() => {
     if (!container.current) return;
+    // asked for first: the data travels while the map and its basemap load
+    const heat = fetchHeat(filterRef.current);
     const map = new maplibregl.Map({
       container: container.current,
       style: BASEMAP,
@@ -132,11 +143,14 @@ export function MapView({
       "bottom-right",
     );
 
-    map.on("load", () => {
+    // Our layers go in as soon as the basemap's style is known. Waiting for "load" would
+    // mean waiting for all of its tiles, which take several seconds.
+    map.once("style.load", () => {
       // the dark basemap names every province, which clutters the view of a continent
       if (map.getLayer("place_state"))
         map.setLayerZoomRange("place_state", 6, 12);
-      addHeatLayers(map, filterRef.current);
+      addLandLayer(map, () => onReadyRef.current()); // then the placeholder can go
+      addHeatLayers(map, filterRef.current, heat);
       setHeatLayerVisible(map, "activity", showActivityRef.current);
       setHeatLayerVisible(map, "outcome", showOutcomeRef.current);
       addWaterPointLayers(map, filterRef.current.orgIds); // before the site layers, which draw on top
@@ -144,7 +158,7 @@ export function MapView({
       setFinancialVisible(map, showFinancialRef.current);
       setWaterPointsVisible(map, showWaterPointsRef.current);
       setNgoOnly(map, ngoOnlyRef.current);
-      addSiteLayers(map, aois);
+      addSiteLayers(map, aoisRef.current);
 
       map.on("click", (e) => {
         const layers = [...SITE_CLICK_LAYERS, WATER_POINT_LAYER].filter((l) =>
@@ -172,8 +186,14 @@ export function MapView({
       map.remove();
       mapRef.current = null;
     };
-    // The handlers read the latest props through refs.
+    // The map is created once; everything else reaches it through refs and the effects below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The sites are loaded after the page, so that the map does not wait for them.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map) setSites(map, aois);
   }, [aois]);
 
   // The lists are new arrays on every render; their contents decide.

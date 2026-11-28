@@ -3,9 +3,13 @@ import { useState } from "react";
 import { Switch } from "~/components/ui/Field";
 import { ChevronDownIcon } from "~/components/ui/icons";
 
-import { FINANCIAL_COLOR } from "./financialLayer";
-import { type HeatLayer, type OutcomeMode, heatColor } from "./heatLayers";
-import { WATER_STATUS } from "./waterPointLayer";
+import {
+  FINANCIAL_COLOR,
+  type HeatLayer,
+  type OutcomeMode,
+  WATER_STATUS,
+  heatColor,
+} from "./palette";
 
 /** The orange layer in its two modes: tab label, title, and the ends of its scale. */
 const OUTCOME: Record<

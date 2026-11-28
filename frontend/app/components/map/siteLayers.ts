@@ -1,7 +1,7 @@
 // Analysed sites on the map: a filled site, a dashed comparison ring, and a
 // dot with a name so a small site can be found. All appear from DETAIL_ZOOM on.
 
-import type { FeatureCollection } from "geojson";
+import type { FeatureCollection, Geometry } from "geojson";
 import * as maplibregl from "maplibre-gl";
 
 import type { AoiCollection } from "~/lib/api";
@@ -23,10 +23,9 @@ export const SITE_CLICK_LAYERS = ["site-fill", "site-dot"];
 const sitesOf = (aois: AoiCollection) =>
   aois.features.filter((f) => f.properties.kind === "site");
 
-/** Add the sources and layers. Call inside map "load". */
-export function addSiteLayers(map: maplibregl.Map, aois: AoiCollection) {
-  // A 1 km disc is invisible at country zoom, so each site also gets a dot.
-  const centres: FeatureCollection = {
+/** A dot per site: a 1 km disc is too small to find at country zoom. */
+function centresOf(aois: AoiCollection): FeatureCollection {
+  return {
     type: "FeatureCollection",
     features: sitesOf(aois).map((f) => ({
       type: "Feature",
@@ -37,8 +36,21 @@ export function addSiteLayers(map: maplibregl.Map, aois: AoiCollection) {
       properties: f.properties,
     })),
   };
+}
+
+/** Put the sites on the map; they may arrive after the map itself. */
+export function setSites(map: maplibregl.Map, aois: AoiCollection) {
+  const outlines = map.getSource("aois");
+  const centres = map.getSource("centres");
+  if (outlines instanceof maplibregl.GeoJSONSource) outlines.setData(aois);
+  if (centres instanceof maplibregl.GeoJSONSource)
+    centres.setData(centresOf(aois));
+}
+
+/** Add the sources and layers. Call inside map "load". */
+export function addSiteLayers(map: maplibregl.Map, aois: AoiCollection) {
   map.addSource("aois", { type: "geojson", data: aois });
-  map.addSource("centres", { type: "geojson", data: centres });
+  map.addSource("centres", { type: "geojson", data: centresOf(aois) });
 
   map.addLayer({
     id: "control-outline",
@@ -112,12 +124,25 @@ export function boundsOfSite(aois: AoiCollection, pointId: string) {
   const outer: AoiFeature | undefined =
     parts.find((f) => f.properties.kind === "control") ?? parts[0];
   if (!outer) return null;
-  const polygons =
-    outer.geometry.type === "Polygon"
-      ? [outer.geometry.coordinates]
-      : outer.geometry.coordinates;
   const bounds = new maplibregl.LngLatBounds();
-  for (const polygon of polygons)
-    for (const [lon, lat] of polygon[0]) bounds.extend([lon, lat]);
+  extendBy(bounds, outer.geometry);
+  if (bounds.isEmpty()) return null;
   return bounds;
+}
+
+/**
+ * Grow `bounds` by every position of a geometry, whatever its type. A comparison ring
+ * can be a collection of pieces, which has no coordinates of its own.
+ */
+function extendBy(bounds: maplibregl.LngLatBounds, geometry: Geometry) {
+  if (geometry.type === "GeometryCollection") {
+    for (const part of geometry.geometries) extendBy(bounds, part);
+    return;
+  }
+  const visit = (coords: unknown) => {
+    if (!Array.isArray(coords)) return;
+    if (typeof coords[0] === "number") bounds.extend([coords[0], coords[1]]);
+    else coords.forEach(visit);
+  };
+  visit(geometry.coordinates);
 }

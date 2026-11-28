@@ -10,7 +10,7 @@ import {
 import type { Route } from "./+types/root";
 import "./app.css";
 import { AppHeader } from "./components/layout/AppHeader";
-import { APP_NAME } from "./lib/theme";
+import { APP_NAME, PAGE_LOADING_BACKGROUND } from "./lib/theme";
 
 export const links: Route.LinksFunction = () => [
   { rel: "preconnect", href: "https://fonts.googleapis.com" },
@@ -32,6 +32,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{APP_NAME}</title>
+        {/* Dark until the stylesheet arrives, so the first thing on screen is never white.
+            It comes before the stylesheet, which then sets the real page background. */}
+        <style>{`html{background:${PAGE_LOADING_BACKGROUND}}`}</style>
         <Meta />
         <Links />
       </head>
@@ -44,11 +47,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Shown until the page's code has loaded: the header over a plain dark screen, nothing moving. */
 export function HydrateFallback() {
   return (
     <>
       <AppHeader />
-      <p className="p-6 text-sm text-muted">Loading…</p>
+      <div
+        className="h-[calc(100dvh-3.5rem)]"
+        style={{ backgroundColor: PAGE_LOADING_BACKGROUND }}
+      />
     </>
   );
 }
