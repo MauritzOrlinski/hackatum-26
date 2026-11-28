@@ -1,9 +1,10 @@
 """HTTP API. Run with: uv run uvicorn waterpoint.api.main:app --reload"""
 
+import gzip
 import json
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, Body, FastAPI, HTTPException, Query, Response
+from fastapi import APIRouter, Body, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -25,6 +26,34 @@ app = FastAPI(title="NGeo", lifespan=lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1000)  # /water-points is ~9 MB uncompressed
 router = APIRouter()
 
+GEOJSON = "application/geo+json"
+MAP_SITE_TOLERANCE_DEG = 0.0005  # about 50 m: finer detail of a site outline is invisible on the map
+MAX_POINTS_IN_VIEW = 30_000
+_gzipped: dict = {}  # (database version, key) -> compressed body
+
+
+def _geojson(request: Request, body: str, key=None) -> Response:
+    """A GeoJSON response for the map. Browsers may reuse it for five minutes.
+
+    With `key`, the compressed body is kept per database version, so a large layer is
+    compressed once and not on every request.
+    """
+    headers = {"Cache-Control": "public, max-age=300", "Vary": "Accept-Encoding"}
+    if key is None or "gzip" not in request.headers.get("accept-encoding", ""):
+        return Response(body, media_type=GEOJSON, headers=headers)
+    version = (config.DB_PATH.stat().st_mtime, key)
+    if version not in _gzipped:
+        for old in [k for k in _gzipped if k[0] != version[0]]:
+            del _gzipped[old]
+        _gzipped[version] = gzip.compress(body.encode(), 6)
+    return Response(_gzipped[version], media_type=GEOJSON, headers={**headers, "Content-Encoding": "gzip"})
+
+
+def _round_coords(coords, digits: int = 4):
+    if isinstance(coords[0], (int, float)):
+        return [round(c, digits) for c in coords]
+    return [_round_coords(c, digits) for c in coords]
+
 
 @router.get("/health")
 def health() -> dict:
@@ -35,31 +64,40 @@ def health() -> dict:
 
 
 @router.get("/aois")
-def aois() -> dict:
-    """All site and control geometries as a GeoJSON FeatureCollection."""
-    with db.connect(read_only=True) as con:
-        rows = db.list_aois(con)
-    return {
-        "type": "FeatureCollection",
-        "features": [
-            {
+def aois(request: Request) -> Response:
+    """All site and control outlines as a GeoJSON FeatureCollection for the map: simplified
+    to what can be seen (the exact geometries stay in the database), built once per database
+    version."""
+
+    def build() -> str:
+        with db.connect(read_only=True) as con:
+            rows = con.execute(
+                f"""SELECT id, name, kind, parent_point_id, install_date, meta,
+                           ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, {MAP_SITE_TOLERANCE_DEG})),
+                           ST_AsGeoJSON(geom)
+                    FROM aoi ORDER BY id"""
+            ).fetchall()
+        features = []
+        for aoi_id, name, kind, point_id, install_date, meta, simplified, exact in rows:
+            meta = json.loads(meta) if meta else {}
+            geometry = json.loads(simplified)
+            if not geometry.get("coordinates"):  # simplified away, or no longer a plain polygon
+                geometry = json.loads(exact)
+            if "coordinates" in geometry:
+                geometry["coordinates"] = _round_coords(geometry["coordinates"])
+            features.append({
                 "type": "Feature",
-                "id": a["id"],
-                "geometry": a["geometry"],
+                "id": aoi_id,
+                "geometry": geometry,
                 "properties": {
-                    "id": a["id"],
-                    "name": a["name"],
-                    "kind": a["kind"],
-                    "parent_point_id": a["parent_point_id"],
-                    "install_date": a["install_date"],
-                    "lon": a["meta"].get("lon"),
-                    "lat": a["meta"].get("lat"),
-                    "sector": a["meta"].get("sector", "water"),
+                    "id": aoi_id, "name": name, "kind": kind, "parent_point_id": point_id,
+                    "install_date": install_date.isoformat() if install_date else None,
+                    "lon": meta.get("lon"), "lat": meta.get("lat"), "sector": meta.get("sector", "water"),
                 },
-            }
-            for a in rows
-        ],
-    }
+            })  # fmt: skip
+        return json.dumps({"type": "FeatureCollection", "features": features}, separators=(",", ":"))
+
+    return _geojson(request, impact._cached("map-aois", build), key="aois")
 
 
 @router.get("/aois/{aoi_id}/timeseries")
@@ -91,9 +129,6 @@ def timeseries(aoi_id: str, indicator: str = Query(...)) -> dict:
     }
 
 
-_water_points_cache: dict = {}  # database file mtime -> serialized GeoJSON
-
-
 def _water_point_features(rows) -> str:
     features = [
         {
@@ -112,30 +147,46 @@ def _water_point_features(rows) -> str:
 
 
 @router.get("/water-points")
-def water_points(org: list[str] = Query([])) -> Response:  # noqa: B008
-    """Every WPDx water point as slim GeoJSON (id, status_id, install_year, org_type) for the map.
+def water_points(
+    request: Request,
+    org: list[str] = Query([]),  # noqa: B008
+    bbox: str | None = Query(None, description="west,south,east,north"),
+) -> Response:
+    """WPDx water points as slim GeoJSON (id, status_id, install_year, org_type) for the map.
 
-    With `org` (may be repeated), only the points linked to those organisations.
-    The full body is built once per database version and reused; details of a
-    single point come from /water-points/{wpdx_id}.
+    `bbox` limits them to a map window, which is how the map asks: there are 440,000 points
+    and it only ever shows the ones in view. `org` (may be repeated) keeps only the points
+    linked to those organisations. Without either, every point is returned (built once per
+    database version). Details of a single point come from /water-points/{wpdx_id}.
     """
     columns = f"wpdx_id, round(lon, 5), round(lat, 5), status_id, install_year, {ORG_TYPE_SQL}"
+    where, params = [], []
+    if bbox:
+        try:
+            west, south, east, north = (float(v) for v in bbox.split(","))
+        except ValueError:
+            raise HTTPException(422, "bbox is west,south,east,north") from None
+        where.append("lon BETWEEN ? AND ? AND lat BETWEEN ? AND ?")
+        params += [west, east, south, north]
     if org:
+        where.append(
+            f"""wpdx_id IN (SELECT source_id FROM intervention WHERE source = 'wpdx'
+                            AND organisation_id IN ({", ".join("?" * len(org))}))"""
+        )
+        params += org
+    if where:
         with db.connect(read_only=True) as con:
             rows = con.execute(
-                f"""SELECT {columns} FROM water_point
-                    WHERE wpdx_id IN (SELECT source_id FROM intervention WHERE source = 'wpdx'
-                                      AND organisation_id IN ({", ".join("?" * len(org))}))""",
-                org,
+                f"SELECT {columns} FROM water_point WHERE {' AND '.join(where)} LIMIT {MAX_POINTS_IN_VIEW}",
+                params,
             ).fetchall()
-        return Response(_water_point_features(rows), media_type="application/geo+json")
-    version = config.DB_PATH.stat().st_mtime
-    if version not in _water_points_cache:
+        return _geojson(request, _water_point_features(rows))
+
+    def build() -> str:
         with db.connect(read_only=True) as con:
-            rows = con.execute(f"SELECT {columns} FROM water_point").fetchall()
-        _water_points_cache.clear()
-        _water_points_cache[version] = _water_point_features(rows)
-    return Response(_water_points_cache[version], media_type="application/geo+json")
+            return _water_point_features(con.execute(f"SELECT {columns} FROM water_point").fetchall())
+
+    return _geojson(request, impact._cached("all-water-points", build), key="water-points")
 
 
 WATER_POINT_DETAIL = [
@@ -207,6 +258,7 @@ def region_at(lon: float, lat: float) -> dict:
 
 @router.get("/heatmap/{layer}")
 def heatmap_layer(
+    request: Request,
     layer: str,
     sectors: str | None = None,
     org: list[str] = Query([]),  # noqa: B008
@@ -232,7 +284,9 @@ def heatmap_layer(
             body = heatmap.activity_geojson(con, chosen, org)
         else:
             body = heatmap.outcome_geojson(con, chosen, mode)
-    return Response(body, media_type="application/geo+json")
+    # filters by organisation are too many to keep; everything else is compressed once
+    key = None if org else (layer, tuple(chosen) if chosen is not None else None, mode)
+    return _geojson(request, body, key=key)
 
 
 SITE_ACCESS = ["n_facilities", "grid_walk_min", "grid_motor_min", "shortest_walk_min",
@@ -285,12 +339,13 @@ def market_quote(org_id: str, rate_pct: float = Body(..., embed=True)) -> dict:
 
 
 @router.get("/financial-points")
-def financial_points() -> Response:
+def financial_points(request: Request) -> Response:
     """Banks, ATMs, mobile money agents and similar places from OpenStreetMap as GeoJSON
     (category, name), written by pipeline/econ.py. Empty until that has run."""
     path = config.DATA_DIR / "econ" / "financial_access_points.geojson"
-    body = path.read_text() if path.exists() else '{"type":"FeatureCollection","features":[]}'
-    return Response(body, media_type="application/geo+json")
+    if not path.exists():
+        return _geojson(request, '{"type":"FeatureCollection","features":[]}')
+    return _geojson(request, path.read_text(), key=("financial", path.stat().st_mtime))
 
 
 @router.get("/organisations")

@@ -12,7 +12,7 @@ import { Notice } from "~/components/ui/Notice";
 import { Sheet } from "~/components/ui/Sheet";
 import { type AoiCollection, fetchAois, type MapSector } from "~/lib/api";
 import { APP_NAME } from "~/lib/theme";
-import type { Route } from "./+types/map";
+import { useAsync } from "~/lib/useAsync";
 
 export function meta() {
   return [{ title: `Map · ${APP_NAME}` }];
@@ -20,19 +20,17 @@ export function meta() {
 
 const NO_SITES: AoiCollection = { type: "FeatureCollection", features: [] };
 
-export async function clientLoader() {
-  // Without the list of analysed sites the map still works: heat maps, search, districts.
-  return { aois: await fetchAois().catch(() => NO_SITES) };
-}
-
 /** What the right-hand sheet shows: an analysed site, a district, or nothing. */
 type Selection =
   | { kind: "site"; pointId: string }
   | { kind: "district"; lon: number; lat: number }
   | null;
 
-export default function MapPage({ loaderData }: Route.ComponentProps) {
-  const { aois } = loaderData;
+export default function MapPage() {
+  // The analysed sites are only visible when zoomed in, so the page does not wait for
+  // them: the map and its heat maps show at once, the sites follow.
+  const sites = useAsync(fetchAois, []);
+  const aois = sites.status === "ready" ? sites.data : NO_SITES;
   // /?site=<id> opens a site directly (links from the organisation pages)
   const [params] = useSearchParams();
   const initialSite = params.get("site");
@@ -114,7 +112,8 @@ export default function MapPage({ loaderData }: Route.ComponentProps) {
           </Sheet>
         }
       >
-        {selection?.kind === "site" && (
+        {/* a site opened by link waits for the site list, which says what kind of site it is */}
+        {selection?.kind === "site" && sites.status !== "loading" && (
           <SitePanel
             pointId={selection.pointId}
             sector={sectorOf(selection.pointId)}

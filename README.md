@@ -222,6 +222,14 @@ et al. 2019, HDX, CC BY) plus OpenStreetMap. Rural networks in OpenStreetMap are
 and facilities are attached to their nearest junction within 2.5 km and the straight stretch is
 added. The first site needed almost five minutes of downloads; later runs use the cache.
 
+## How the map stays fast
+
+The map page shows at once and loads only what the current view needs: the two heat maps at
+the start (about 0.5 MB), the analysed sites in the background, and water points and financial
+access points only once zoomed in. Water points are requested per map window (`bbox`), since
+there are 440,000 of them. The large layers are compressed once per database version and
+browsers may reuse them for five minutes.
+
 ## Run the app
 
 ```sh
@@ -234,9 +242,9 @@ The Vite dev server proxies `/api/*` to the backend.
 | Endpoint | Returns |
 |---|---|
 | `GET /health` | status and row counts |
-| `GET /aois` | GeoJSON FeatureCollection of all site and control geometries |
+| `GET /aois` | GeoJSON FeatureCollection of all site and control outlines, simplified for the map |
 | `GET /aois/{id}/timeseries?indicator=ndvi_dry\|ntl` | site and control series plus `install_date`; `id` may be a point, site or control id |
-| `GET /water-points?org=` | all WPDx points as slim GeoJSON (id, `status_id`, `install_year`), gzip-compressed; with `org` (repeatable) only those organisations' points |
+| `GET /water-points?bbox=&org=` | WPDx points as slim GeoJSON (id, `status_id`, `install_year`); `bbox` (west,south,east,north) limits them to a map window, `org` (repeatable) to organisations |
 | `GET /heatmap/activity?sectors=&org=`, `GET /heatmap/outcome?sectors=` | weighted grid points for the map's two heat maps; `sectors` is a comma-separated choice of water, forest, energy and (activity only) other, `org` (repeatable) limits the activity to organisations |
 | `GET /regions/at?lon=&lat=` | the district at a point: yearly indicators and organisations with shares |
 | `GET /water-points/{wpdx_id}` | details of one water point (URL-encode the `+` in the id) |

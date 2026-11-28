@@ -14,7 +14,12 @@ import {
   setHeatFilter,
   setHeatLayerVisible,
 } from "./heatLayers";
-import { SITE_CLICK_LAYERS, addSiteLayers, boundsOfSite } from "./siteLayers";
+import {
+  SITE_CLICK_LAYERS,
+  addSiteLayers,
+  boundsOfSite,
+  setSites,
+} from "./siteLayers";
 import { addFinancialLayer, setFinancialVisible } from "./financialLayer";
 import { DETAIL_ZOOM } from "./zoom";
 import {
@@ -93,7 +98,6 @@ export function MapView({
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const selectedAtMount = useRef(selectedPointId);
   const onSelectRef = useLatest(onSelect);
   const onMapClickRef = useLatest(onMapClick);
   const onDetailChangeRef = useLatest(onDetailChange);
@@ -103,6 +107,7 @@ export function MapView({
   const showWaterPointsRef = useLatest(showWaterPoints);
   const showFinancialRef = useLatest(showFinancial);
   const ngoOnlyRef = useLatest(ngoOnly);
+  const aoisRef = useLatest(aois);
 
   useEffect(() => {
     if (!container.current) return;
@@ -144,7 +149,7 @@ export function MapView({
       setFinancialVisible(map, showFinancialRef.current);
       setWaterPointsVisible(map, showWaterPointsRef.current);
       setNgoOnly(map, ngoOnlyRef.current);
-      addSiteLayers(map, aois);
+      addSiteLayers(map, aoisRef.current);
 
       map.on("click", (e) => {
         const layers = [...SITE_CLICK_LAYERS, WATER_POINT_LAYER].filter((l) =>
@@ -172,8 +177,14 @@ export function MapView({
       map.remove();
       mapRef.current = null;
     };
-    // The handlers read the latest props through refs.
+    // The map is created once; everything else reaches it through refs and the effects below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The sites are loaded after the page, so that the map does not wait for them.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map) setSites(map, aois);
   }, [aois]);
 
   // The lists are new arrays on every render; their contents decide.

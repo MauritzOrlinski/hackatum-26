@@ -6,7 +6,7 @@ import * as maplibregl from "maplibre-gl";
 
 import { fetchWaterPoint, type WaterPointDetail } from "~/lib/api";
 
-import { DETAIL_FULL_ZOOM, DETAIL_ZOOM } from "./zoom";
+import { DETAIL_FULL_ZOOM, DETAIL_LOAD_ZOOM, DETAIL_ZOOM, EMPTY } from "./zoom";
 
 export const WATER_STATUS = [
   { id: "Yes", label: "Water available", color: "#00b894" },
@@ -21,8 +21,11 @@ const LAYERS = [WATER_POINT_LAYER];
 
 /** Add the source and layer. Call inside map "load", before the site layers. */
 export function addWaterPointLayers(map: maplibregl.Map, orgIds: string[]) {
-  // ~440k points; MapLibre fetches and indexes them in its worker.
-  map.addSource(SOURCE, { type: "geojson", data: dataUrl(orgIds) });
+  // There are 440,000 points; only the ones in view are fetched, once zoomed in.
+  map.addSource(SOURCE, { type: "geojson", data: EMPTY });
+  wanted.set(map, orgIds);
+  map.on("moveend", () => loadPointsInView(map));
+  loadPointsInView(map);
 
   // One dot per water point, fading in while zooming in.
   const fadeIn: maplibregl.ExpressionSpecification = [
@@ -73,14 +76,49 @@ export function addWaterPointLayers(map: maplibregl.Map, orgIds: string[]) {
   });
 }
 
-const dataUrl = (orgIds: string[]) =>
-  `/api/water-points?${new URLSearchParams(orgIds.map((id) => ["org", id]))}`;
+// What each map shows: the organisations it is limited to, and the window already loaded.
+const wanted = new WeakMap<maplibregl.Map, string[]>();
+const loaded = new WeakMap<
+  maplibregl.Map,
+  { key: string; box: maplibregl.LngLatBounds }
+>();
+
+/** Fetch the points of the current view, unless a previous fetch already covers it. */
+function loadPointsInView(map: maplibregl.Map) {
+  const source = map.getSource(SOURCE);
+  if (!(source instanceof maplibregl.GeoJSONSource)) return;
+  if (map.getZoom() < DETAIL_LOAD_ZOOM) return;
+  const orgIds = wanted.get(map) ?? [];
+  const key = orgIds.join("\n");
+  const view = map.getBounds();
+  const have = loaded.get(map);
+  if (
+    have?.key === key &&
+    have.box.contains(view.getSouthWest()) &&
+    have.box.contains(view.getNorthEast())
+  )
+    return;
+  // half a screen more on every side, so small moves need no new request
+  const dx = (view.getEast() - view.getWest()) / 2;
+  const dy = (view.getNorth() - view.getSouth()) / 2;
+  const box = new maplibregl.LngLatBounds(
+    [view.getWest() - dx, view.getSouth() - dy],
+    [view.getEast() + dx, view.getNorth() + dy],
+  );
+  const params = new URLSearchParams({
+    bbox: [box.getWest(), box.getSouth(), box.getEast(), box.getNorth()]
+      .map((v) => v.toFixed(4))
+      .join(","),
+  });
+  for (const id of orgIds) params.append("org", id);
+  loaded.set(map, { key, box });
+  source.setData(`/api/water-points?${params}`);
+}
 
 /** Show only the water points of these organisations; all points for an empty list. */
 export function setWaterPointOrgs(map: maplibregl.Map, orgIds: string[]) {
-  const source = map.getSource(SOURCE);
-  if (source instanceof maplibregl.GeoJSONSource)
-    source.setData(dataUrl(orgIds));
+  wanted.set(map, orgIds);
+  loadPointsInView(map);
 }
 
 /** Hide points classified as governmental (see ORG_TYPE_SQL in the backend). */
