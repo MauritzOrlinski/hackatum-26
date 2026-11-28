@@ -141,8 +141,9 @@ Malaria is the weak one: net campaigns are reported nationally ("All 4 Regions, 
   periods of an indicator in one aggregation and retry when the service is busy.
 - Two loads running at once lost a database lock and one crashed; connections now wait up to two
   minutes for the lock.
-- Tree cover for the ring around the Bale Mountains project (3,000 km², the largest) was still
-  computing when this report was written; every other forest site and ring is complete.
+- Tree cover for the ring around the Bale Mountains project (3,000 km², the largest) timed out
+  in Earth Engine at 10 m. Areas above 1,500 km² are now computed at 30 m, and it completed.
+  All 28 forest sites and rings have both indicators.
 - One of the 12 Sentinel-2 AOIs for the six wells failed on a network error during the night; a
   rerun completed it, so all six wells now have every indicator.
 

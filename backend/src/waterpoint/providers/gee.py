@@ -156,7 +156,7 @@ class GeeIndicator:
             .reduceRegion(
                 reducer=ee.Reducer.sum() if self.reducer == "sum" else ee.Reducer.mean(),
                 geometry=region,
-                scale=self.scale if self.scale else self.native_scale(ee),
+                scale=self.scale_for(ee, geometry),
                 maxPixels=1e10,
                 tileScale=4,
             )
@@ -166,6 +166,10 @@ class GeeIndicator:
             {"period_start": s, "period_end": e, "value": stats.get(f"v{i}"), "quality": stats.get(f"q{i}")}
             for i, (s, e) in enumerate(periods)
         ]
+
+    def scale_for(self, ee, geometry: BaseGeometry):
+        """Pixel size in metres for this AOI; subclasses may coarsen it for very large areas."""
+        return self.scale if self.scale else self.native_scale(ee)
 
     def native_scale(self, ee):
         return ee.ImageCollection(self.dataset).first().select(0).projection().nominalScale()
@@ -206,6 +210,11 @@ class DynamicWorldBand(GeeIndicator):
     start = date(2016, 1, 1)
     scale = 10
     band: str
+
+    def scale_for(self, ee, geometry):
+        # Averaging 10 m pixels over thousands of km2 for years of scenes exceeds
+        # Earth Engine's time limit; at 30 m the mean is practically the same.
+        return 30 if area_km2(geometry) > 1500 else self.scale
 
     def image(self, ee, s, e, region):
         col = self._days(ee, ee.ImageCollection(self.dataset).filterBounds(region), s, e).select(self.band)
