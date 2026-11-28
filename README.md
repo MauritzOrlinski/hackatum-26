@@ -110,6 +110,12 @@ Caveats in the data: `installer` is filled for only ~4 % of Ugandan rows
 `status_clean` can disagree; a few install years are impossible (e.g. 2040)
 and are stored as reported.
 
+## Rebuilding the database
+
+The database is not in the repository. `scripts/build-db.sh` builds it from
+scratch by running every pipeline step below in order (about 3 hours on a first
+run; needs Earth Engine access). It can be rerun after a failure.
+
 ## Other sectors and organisations
 
 Beyond water points the database holds forest projects
