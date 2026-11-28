@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { DistrictPanel } from "~/components/map/DistrictPanel";
-import type { OutcomeMode } from "~/components/map/heatLayers";
+import type { OutcomeMode } from "~/components/map/palette";
 import { MapLegend } from "~/components/map/MapLegend";
+import { MapPlaceholder } from "~/components/map/MapPlaceholder";
 import { MapToolbar, type PickedOrg } from "~/components/map/MapToolbar";
-import { MapView } from "~/components/map/MapView";
 import { SitePanel } from "~/components/map/SitePanel";
 import { ErrorBoundary } from "~/components/ui/ErrorBoundary";
 import { Notice } from "~/components/ui/Notice";
@@ -17,6 +17,11 @@ import { useAsync } from "~/lib/useAsync";
 export function meta() {
   return [{ title: `Map · ${APP_NAME}` }];
 }
+
+// The map library is large. Loading it apart from the page lets the placeholder show at once.
+const MapView = lazy(() =>
+  import("~/components/map/MapView").then((m) => ({ default: m.MapView })),
+);
 
 const NO_SITES: AoiCollection = { type: "FeatureCollection", features: [] };
 
@@ -51,6 +56,7 @@ export default function MapPage() {
   const [ngoOnly, setNgoOnly] = useState(false);
   const [showFinancial, setShowFinancial] = useState(true);
   const [zoomedIn, setZoomedIn] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
 
   const selectedSite = selection?.kind === "site" ? selection.pointId : null;
   const sectorOf = (pointId: string) =>
@@ -59,21 +65,27 @@ export default function MapPage() {
 
   return (
     <main className="relative h-[calc(100dvh-3.5rem)] overflow-hidden">
-      <MapView
-        aois={aois}
-        selectedPointId={selectedSite}
-        sectors={sectors}
-        orgIds={orgs.map((o) => o.id)}
-        showActivity={showActivity}
-        showOutcome={showOutcome}
-        outcomeMode={outcomeMode}
-        showFinancial={showFinancial}
-        showWaterPoints={showWaterPoints}
-        ngoOnly={ngoOnly}
-        onSelect={(pointId) => setSelection({ kind: "site", pointId })}
-        onMapClick={(lon, lat) => setSelection({ kind: "district", lon, lat })}
-        onDetailChange={setZoomedIn}
-      />
+      <Suspense fallback={null}>
+        <MapView
+          aois={aois}
+          selectedPointId={selectedSite}
+          sectors={sectors}
+          orgIds={orgs.map((o) => o.id)}
+          showActivity={showActivity}
+          showOutcome={showOutcome}
+          outcomeMode={outcomeMode}
+          showFinancial={showFinancial}
+          showWaterPoints={showWaterPoints}
+          ngoOnly={ngoOnly}
+          onSelect={(pointId) => setSelection({ kind: "site", pointId })}
+          onMapClick={(lon, lat) =>
+            setSelection({ kind: "district", lon, lat })
+          }
+          onDetailChange={setZoomedIn}
+          onReady={() => setMapReady(true)}
+        />
+      </Suspense>
+      <MapPlaceholder gone={mapReady} />
 
       <ErrorBoundary>
         <MapToolbar

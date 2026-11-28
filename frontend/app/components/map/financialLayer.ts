@@ -4,9 +4,9 @@
 
 import * as maplibregl from "maplibre-gl";
 
+import { FINANCIAL_COLOR } from "./palette";
 import { DETAIL_FULL_ZOOM, DETAIL_LOAD_ZOOM, DETAIL_ZOOM, EMPTY } from "./zoom";
 
-export const FINANCIAL_COLOR = "#ffd23f";
 const LAYER = "financial-point";
 
 const CATEGORY_LABEL: Record<string, string> = {

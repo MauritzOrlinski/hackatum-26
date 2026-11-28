@@ -9,7 +9,6 @@ import { SHEET_CLEARANCE_PX } from "~/components/ui/Sheet";
 import type { AoiCollection, MapSector } from "~/lib/api";
 
 import {
-  type OutcomeMode,
   addHeatLayers,
   fetchHeat,
   setHeatFilter,
@@ -22,7 +21,9 @@ import {
   setSites,
 } from "./siteLayers";
 import { addFinancialLayer, setFinancialVisible } from "./financialLayer";
-import { DETAIL_ZOOM } from "./zoom";
+import { addLandLayer } from "./landLayer";
+import type { OutcomeMode } from "./palette";
+import { AFRICA, AFRICA_PADDING, DETAIL_ZOOM } from "./zoom";
 import {
   WATER_POINT_LAYER,
   addWaterPointLayers,
@@ -34,8 +35,6 @@ import {
 maplibregl.setWorkerUrl(workerUrl);
 
 const BASEMAP = "https://tiles.openfreemap.org/styles/dark";
-/** Africa with its islands, from Cabo Verde to Mauritius (west, south, east, north). */
-const AFRICA: [number, number, number, number] = [-26, -36, 60, 38.5];
 
 /**
  * Limit the map to Africa: zoomed out all the way, the whole continent fits the
@@ -46,7 +45,7 @@ function lockToAfrica(map: maplibregl.Map, reset: boolean) {
   const before = { center: map.getCenter(), zoom: map.getZoom() };
   map.setMaxBounds(null);
   map.setMinZoom(0);
-  const whole = map.cameraForBounds(AFRICA, { padding: 24 });
+  const whole = map.cameraForBounds(AFRICA, { padding: AFRICA_PADDING });
   if (!whole) return;
   map.jumpTo(whole);
   map.setMaxBounds(map.getBounds()); // exactly what is visible now
@@ -72,6 +71,8 @@ interface Props {
   onMapClick: (lon: number, lat: number) => void;
   /** Called when single sites and water points become visible or disappear. */
   onDetailChange: (zoomedIn: boolean) => void;
+  /** Called once, when the map has drawn its first picture of Africa. */
+  onReady: () => void;
 }
 
 /** The latest value of a prop, readable from map event handlers set up once. */
@@ -96,12 +97,14 @@ export function MapView({
   onSelect,
   onMapClick,
   onDetailChange,
+  onReady,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const onSelectRef = useLatest(onSelect);
   const onMapClickRef = useLatest(onMapClick);
   const onDetailChangeRef = useLatest(onDetailChange);
+  const onReadyRef = useLatest(onReady);
   const filterRef = useLatest({ sectors, orgIds, outcomeMode });
   const showActivityRef = useLatest(showActivity);
   const showOutcomeRef = useLatest(showOutcome);
@@ -146,6 +149,7 @@ export function MapView({
       // the dark basemap names every province, which clutters the view of a continent
       if (map.getLayer("place_state"))
         map.setLayerZoomRange("place_state", 6, 12);
+      addLandLayer(map, () => onReadyRef.current()); // then the placeholder can go
       addHeatLayers(map, filterRef.current, heat);
       setHeatLayerVisible(map, "activity", showActivityRef.current);
       setHeatLayerVisible(map, "outcome", showOutcomeRef.current);

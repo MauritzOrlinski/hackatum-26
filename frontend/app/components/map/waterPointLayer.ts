@@ -6,13 +6,8 @@ import * as maplibregl from "maplibre-gl";
 
 import { fetchWaterPoint, type WaterPointDetail } from "~/lib/api";
 
+import { WATER_STATUS } from "./palette";
 import { DETAIL_FULL_ZOOM, DETAIL_LOAD_ZOOM, DETAIL_ZOOM, EMPTY } from "./zoom";
-
-export const WATER_STATUS = [
-  { id: "Yes", label: "Water available", color: "#00b894" },
-  { id: "No", label: "No water", color: "#ec4647" },
-  { id: "Unknown", label: "Status unknown", color: "#8a8a8a" },
-] as const;
 
 const SOURCE = "water-points";
 /** The layer of single points; a click on it opens a popup. */

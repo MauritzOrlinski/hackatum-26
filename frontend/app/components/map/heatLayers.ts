@@ -8,51 +8,13 @@ import * as maplibregl from "maplibre-gl";
 
 import type { MapSector } from "~/lib/api";
 
+import {
+  HEAT_STYLE,
+  type HeatLayer,
+  type OutcomeMode,
+  heatColor,
+} from "./palette";
 import { DETAIL_FULL_ZOOM, DETAIL_ZOOM, EMPTY } from "./zoom";
-
-export type HeatLayer = "activity" | "outcome";
-
-interface HeatStyle {
-  /** r, g, b of the single hue; strength is shown by opacity only, so the two mix cleanly. */
-  rgb: [number, number, number];
-  /** Opacity by heat density (0-1). */
-  ramp: [number, number][];
-  /** Blur radius in pixels at zoom 0; doubles with every zoom level, like the grid spacing. */
-  radiusAtZoom0: number;
-  intensity: number;
-}
-
-export const HEAT_STYLE: Record<HeatLayer, HeatStyle> = {
-  activity: {
-    rgb: [50, 140, 255],
-    ramp: [
-      [0, 0],
-      [0.1, 0.18],
-      [0.5, 0.5],
-      [1, 0.75], // never opaque, so the outcome underneath shows through
-    ],
-    radiusAtZoom0: 0.4, // grid spacing 0.1 degrees = 0.14 px at zoom 0
-    intensity: 0.45,
-  },
-  outcome: {
-    rgb: [255, 122, 0],
-    ramp: [
-      [0, 0],
-      [0.5, 0], // improved less than the median African district: not shown
-      [0.75, 0.55],
-      [1, 0.95],
-    ],
-    // Grid spacing 0.3 degrees = 0.43 px at zoom 0. The blur is over three cells wide:
-    // outcomes are per district, and this melts the district edges.
-    radiusAtZoom0: 1.4,
-    intensity: 0.34,
-  },
-};
-
-/** CSS colour of a layer at a given strength, for the legend. */
-export function heatColor(layer: HeatLayer, alpha: number): string {
-  return `rgba(${HEAT_STYLE[layer].rgb.join(", ")}, ${alpha})`;
-}
 
 const layerId = (layer: HeatLayer) => `heat-${layer}`;
 
@@ -60,8 +22,6 @@ const layerId = (layer: HeatLayer) => `heat-${layer}`;
 const ORG_BOOST = 4;
 
 /** What the heat maps are limited to. */
-/** What the orange layer shows: improvement over time, or how well off a district is today. */
-export type OutcomeMode = "change" | "wellbeing";
 
 export interface HeatFilter {
   sectors: MapSector[];
