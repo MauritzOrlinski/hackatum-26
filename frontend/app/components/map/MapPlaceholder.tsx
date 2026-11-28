@@ -39,7 +39,7 @@ export function MapPlaceholder({ gone }: { gone: boolean }) {
       <svg
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         preserveAspectRatio="xMidYMid meet"
-        className={`h-full w-full ${gone ? "" : "animate-pulse"}`}
+        className="h-full w-full"
       >
         <path d={PATH} fill={MAP_LAND} />
       </svg>
