@@ -7,6 +7,7 @@ import { OrderBook } from "~/components/market/OrderBook";
 import { QuoteForm } from "~/components/market/QuoteForm";
 import { RateBreakdown } from "~/components/market/RateBreakdown";
 import { RatingBadge } from "~/components/market/RatingBadge";
+import { RepaymentCheck } from "~/components/market/RepaymentCheck";
 import { DistrictsCard } from "~/components/organisation/DistrictsCard";
 import { EstimateList } from "~/components/organisation/EstimateList";
 import { ProjectsCard } from "~/components/organisation/ProjectsCard";
@@ -133,6 +134,14 @@ function MarketSection({
           <RateBreakdown book={book} />
         </Card>
       </div>
+
+      <Card>
+        <CardHeader
+          title="Could it repay?"
+          description={`Stress-tests a loan at this NGO's market rate of ${formatRate(book.market_rate_pct)} and turns the result into a default rate.`}
+        />
+        <RepaymentCheck ngoId={book.id} />
+      </Card>
     </section>
   );
 }
