@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>markov.py — walk accessibility</title>
+<style>
+  body { font: 15px/1.5 -apple-system, Segoe UI, Roboto, sans-serif; margin: 2rem auto; max-width: 60rem; color: #1f2328; padding: 0 1rem; }
+  h1, h2 { border-bottom: 1px solid #d0d7de; padding-bottom: .3rem; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre { background: #f6f8fa; padding: 1rem; overflow: auto; border-radius: 6px; }
+  table { border-collapse: collapse; }
+  td, th { border: 1px solid #d0d7de; padding: .3rem .6rem; text-align: left; }
+  .note { background: #fff8c5; padding: .6rem .8rem; border-left: 4px solid #d4a72c; border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<h1>markov.py</h1>
+<p><em>Random-walk accessibility and placement scenarios for libraries.</em></p>
+
+<div class="note">
+  <strong>Caveat.</strong> Every number this module produces is a screening
+  heuristic. It is an approximation, not routing, and it is not evidence that
+  a library causes any change in a community.
+</div>
+
+<h2>What it does</h2>
+<ol>
+  <li>Loads the OSM <code>walk</code> network for a country or bbox (cached as GraphML).</li>
+  <li>Snaps each settlement to its nearest road junction (within 100 m).</li>
+  <li>Runs <code>n_walks</code> independent random walks of up to <code>max_steps</code> moves, seeded once, so all scenarios share the same draws.</li>
+  <li>Counts the fraction that step within <code>snap_tolerance_m</code> of a mapped library.</li>
+  <li>Optionally repeats for each year 2016–2026, using library positions replayed from OSM history by the ohsome API (HeiGIT).</li>
+  <li>Upserts <code>library_walk_probability</code> rows into the shared <code>indicator_value</code> table.</li>
+</ol>
+
+<h2>Public functions</h2>
+<table>
+<tr><th>Function</th><th>Returns</th></tr>
+<tr><td><code>random_walk_accessibility(G, settlements, libraries, …)</code></td><td>One row per settlement — single snapshot.</td></tr>
+<tr><td><code>random_walk_accessibility_by_year(G, settlements, libraries_per_year, …)</code></td><td>One row per settlement per year.</td></tr>
+<tr><td><code>simulate_library_placement(G, settlements, existing, candidates, threshold, …)</code></td><td>Candidate sites ranked by newly-crossed settlements.</td></tr>
+<tr><td><code>persist_random_walk_indicator(conn, df, …)</code></td><td>DuckDB upsert — <code>{"written": n, "skipped": m}</code>.</td></tr>
+<tr><td><code>fetch_libraries_ohsome(bbox, year)</code></td><td>Library points at the end of <code>year</code>.</td></tr>
+<tr><td><code>libraries_by_year(bbox, years)</code></td><td>Dict <code>{year: [points]}</code>, on-disk cached.</td></tr>
+<tr><td><code>compute_walk_accessibility(conn, country, …)</code></td><td>End-to-end single snapshot.</td></tr>
+<tr><td><code>compute_walk_accessibility_by_year(conn, country, years, …)</code></td><td>End-to-end yearly series.</td></tr>
+</table>
+
+<h2>Run it</h2>
+<pre><code>cd backend
+uv sync
+uv run pytest tests/test_markov.py -q
+uv run pipeline compute-walk-accessibility-by-year --country UG --years 2016-2026</code></pre>
+
+<p>The test suite mocks the network (<code>osmnx.graph_from_bbox</code> and
+<code>socket.connect</code> are stubbed to raise), so it runs offline. The
+pipeline itself needs internet on its first run, then uses the on-disk caches
+under <code>data/cache/osm/</code> and <code>data/cache/ohsome/</code>.</p>
+
+</body>
+</html>
