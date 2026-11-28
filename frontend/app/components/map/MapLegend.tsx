@@ -4,7 +4,7 @@ import { Switch } from "~/components/ui/Field";
 import { ChevronDownIcon } from "~/components/ui/icons";
 
 import { FINANCIAL_COLOR } from "./financialLayer";
-import { type HeatLayer, type OutcomeMode, heatColor } from "./heatLayers";
+import { type HeatLayer, type OutcomeMode, heatColor, isNationalMode } from "./heatLayers";
 import { WATER_STATUS } from "./waterPointLayer";
 
 /** The orange layer in its two modes: tab label, title, and the ends of its scale. */
@@ -22,13 +22,22 @@ const OUTCOME: Record<
     title: "National adult literacy",
     ends: ["0%", "100%"],
   },
+  under_five_mortality: {
+    tab: "Child mortality", title: "National under-five mortality", ends: ["150+ / 1,000", "0 / 1,000"],
+  },
+  clean_cooking: {
+    tab: "Clean cooking", title: "National clean cooking access", ends: ["0%", "100%"],
+  },
+  basic_sanitation: {
+    tab: "Sanitation", title: "National basic sanitation", ends: ["0%", "100%"],
+  },
   wellbeing: {
     tab: "Wellbeing",
     title: "Wellbeing & opportunity",
     ends: ["median", "best off"],
   },
 };
-const MODES: OutcomeMode[] = ["change", "wellbeing", "literacy"];
+const MODES: OutcomeMode[] = ["change", "wellbeing", "literacy", "under_five_mortality", "clean_cooking", "basic_sanitation"];
 
 interface Props {
   showActivity: boolean;
@@ -90,7 +99,7 @@ export function MapLegend({
           <div>
             <HeatLayerRow
               layer="outcome"
-              literacy={outcomeMode === "literacy"}
+              literacy={isNationalMode(outcomeMode)}
               title={OUTCOME[outcomeMode].title}
               ends={OUTCOME[outcomeMode].ends}
               checked={showOutcome}
@@ -100,7 +109,7 @@ export function MapLegend({
               <div
                 role="group"
                 aria-label="What the orange layer shows"
-                className="mt-2 flex rounded-lg border border-line p-0.5"
+                className="mt-2 grid grid-cols-2 gap-1 rounded-lg border border-line p-0.5"
               >
                 {MODES.map((mode) => (
                   <button
@@ -109,7 +118,7 @@ export function MapLegend({
                     aria-pressed={outcomeMode === mode}
                     onClick={() => {
                       onOutcomeMode(mode);
-                      if (mode === "literacy") onShowActivity(false);
+                      if (isNationalMode(mode)) onShowActivity(false);
                     }}
                     className={`flex-1 rounded-md py-1 font-medium transition-colors ${
                       outcomeMode === mode
@@ -131,11 +140,22 @@ export function MapLegend({
               data. Click a district for its year and history.
             </p>
           )}
+          {showOutcome && (outcomeMode === "under_five_mortality" || outcomeMode === "clean_cooking" || outcomeMode === "basic_sanitation") && (
+            <p className="text-subtle">
+              {outcomeMode === "under_five_mortality"
+                ? "Deaths before age five per 1,000 live births. Lower is better; values above 150 share the lightest colour."
+                : outcomeMode === "basic_sanitation"
+                  ? "Population using improved sanitation facilities not shared with other households. Higher is better."
+                  : "Population with access to clean cooking fuels and technologies. Higher is better."}
+              {" "}National estimates within ten years; grey means missing or stale data.
+              Click a district for the year and history.
+            </p>
+          )}
           {showOutcome && outcomeMode === "wellbeing" && (
             <p className="text-subtle">
-              Prototype: local economic and healthcare indicators, plus 15% national
-              adult literacy where reported within ten years. Click a district for
-              its literacy history. Relative ranking, not an absolute score.
+              Night lights, healthcare access, and relative wealth. Literacy, child mortality,
+              clean cooking, and sanitation are shown separately and do not affect this score.
+              Relative ranking, not an absolute score.
             </p>
           )}
 

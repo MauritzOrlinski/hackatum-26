@@ -286,13 +286,30 @@ The three are not independent (the wealth index is modelled from satellite image
 one scale, so read it as a rough picture of where activity sits, not as a measurement. The
 sector filter does not apply to this mode.
 
-On the `prototype/literacy-wellbeing` branch, national adult literacy adds an experimental
-education component. For countries with an observation no more than ten calendar years
-old, the combined value is `0.85 × mean(local ranks) + 0.15 × national literacy rank`,
-then ranked again across districts. Countries are ranked once, equally, among those with
-fresh literacy data. Missing or stale literacy leaves the original combined value unchanged
-(its final relative position can still change). Literacy alone never creates a district score.
-The 15% weight and ten-year cutoff are prototype choices, not validated measures.
+National literacy, under-five mortality and clean cooking access are displayed
+separately and do not contribute to wellbeing. Wellbeing remains the final rank
+of the mean of available local night-light, healthcare-access and relative-wealth
+ranks. National map layers use the latest observation within ten calendar years;
+older observations remain available in the history and are marked stale on maps.
+
+The **Child mortality** and **Clean cooking** map modes use province polygons with
+the same national value throughout each country. Mortality is deaths before age
+five per 1,000 live births (lower is better); cooking is population with access to
+clean cooking fuels and technologies, in percent (higher is better). The mortality
+colour scale runs from 0 to 150, with larger values sharing the lightest colour;
+raw values remain available in district details. Grey means missing or stale data.
+District cards show the latest value, year, source, published history and change
+in the appropriate units. These histories do not alter the district improvement
+score or establish NGO impact. Annual modelled estimates are not annual surveys.
+
+Bundled World Bank series `SH.DYN.MORT` (UN IGME) and `EG.CFT.ACCS.ZS`
+(Tracking SDG 7) both cover all 54 countries annually from 2000–2024; mortality
+also includes earlier history where available. Refresh with
+`backend/.venv/bin/python scripts/refresh-national.py` from the repository root,
+then restart the API to clear caches. No database migration or runtime download
+is needed. Sources: https://data.worldbank.org/indicator/SH.DYN.MORT and
+https://data.worldbank.org/indicator/EG.CFT.ACCS.ZS. The World Bank labels both
+CC BY 4.0; the clean-cooking source metadata additionally references CC BY-NC 3.0 IGO.
 
 The bundled World Bank / UNESCO UIS snapshot (`SE.ADT.LITR.ZS`, adults 15+, both sexes)
 was updated 2026-11-11: 53 countries have observations and 49 have at least two.
@@ -459,3 +476,54 @@ The **Literacy** map toggle shows fresh national adult literacy percentages on a
 0–100% colour scale, using province polygons with the same value throughout each country.
 Grey marks missing or stale observations. Selecting Literacy turns off NGO activity; it
 can be re-enabled separately. Click a district for the observation year and history.
+
+### Basic sanitation
+
+The **Sanitation** map mode and district card show the national percentage of
+people using at least basic sanitation: improved facilities not shared with other
+households (World Bank `SH.STA.BASS.ZS`, WHO/UNICEF JMP, CC BY 4.0).
+It is displayed separately and does not contribute to wellbeing. The map uses a
+fixed 0–100% scale, higher is better, with grey for missing or stale observations.
+The card includes the observation year, source and published history without filling gaps.
+Coverage spans 54 countries, with 49 reporting a 2024 estimate; years differ by country.
+Refresh only this snapshot with
+`backend/.venv/bin/python scripts/refresh-national.py --indicator basic_sanitation`,
+then restart the API. Source: https://data.worldbank.org/indicator/SH.STA.BASS.ZS.
+
+## Additional NGO coverage
+
+Load the bundled TerraMatch and OCHA Mali snapshots (offline, repeatable):
+
+```sh
+cd backend
+uv run python -m waterpoint.pipeline.coverage
+```
+
+The snapshot adds 198 nonprofit restoration project listings from TerraMatch
+(25 countries) and 1,863 NGO-sector-district presence records from OCHA Mali.
+The latter collapses repeated commune records and excludes government, UN and
+Red Cross movement records. Presence is not a project count. Snapshot provenance
+and source links appear in organisation project lists; `GET /coverage/sources`
+reports imported coverage and the sources not yet imported.
+
+TerraMatch's available coordinates are approximate project locations and feed the
+activity heatmap, not analysed site AOIs. Country-only records remain in the
+organisation directory. No project dates, budgets, district assignments or outcome
+estimates are inferred. Mali's reporting coverage ends June 2026; district names
+and P-codes are retained, but mapping awaits a validated administrative-boundary
+crosswalk. Publisher-reported restoration totals remain metadata, not ML labels.
+Exact normalized full organisation names are reused only when unambiguous.
+Source IDs deduplicate repeated imports; cross-source project identity is not
+resolved automatically.
+
+Refresh TerraMatch with `uv run python -m waterpoint.pipeline.coverage --refresh-terramatch`.
+To re-normalize the **same Mali Q2 2026 resource**, use
+`--mali-xlsx ../data/cache/coverage/mali-3w.xlsx`. A new reporting period requires
+updating the source period in the parser. Sources:
+[TerraMatch public listing](https://api.terramatch.org/dashboard/v3/dashboardProjects),
+[OCHA Mali](https://data.humdata.org/dataset/mali-operational-presence)
+(CC BY-IGO 3.0). TerraMatch reuse terms have not been established as an open-data licence.
+
+The Water Project is not imported (direct downloads returned HTTP 403), GlobalGiving
+requires an API key, and no current bulk charity: water feed was verified. These
+sources are explicitly marked as unavailable in the coverage endpoint.

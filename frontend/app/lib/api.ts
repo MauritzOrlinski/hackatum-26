@@ -129,7 +129,14 @@ export interface LiteracyContext {
   change_pp: number | null;
 }
 
+export interface NationalContext extends Omit<LiteracyContext, "change_pp"> {
+  change: number | null;
+}
+
 export interface RegionSummary {
+  under_five_mortality?: NationalContext;
+  clean_cooking?: NationalContext;
+  basic_sanitation?: NationalContext;
   literacy?: LiteracyContext;
   region: { id: string; country: string; name: string };
   indicators: Record<string, { year: number; value: number | null }[]>;
@@ -246,6 +253,10 @@ export interface OrganisationProfile {
     districts: number;
     roles: string;
     measured_site_id: string | null;
+    source_url?: string | null;
+    location_note?: string | null;
+    date_note?: string | null;
+    evidence_kind?: string | null;
   }[];
   districts: {
     sector: string;

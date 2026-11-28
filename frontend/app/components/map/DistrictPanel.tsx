@@ -54,6 +54,9 @@ export function DistrictPanel({ lon, lat, onClose }: Props) {
         <div className="space-y-7">
           <IndicatorTable indicators={data.indicators} />
           {data.literacy && <LiteracyCard data={data.literacy} />}
+          {data.under_five_mortality && <NationalCard data={data.under_five_mortality} mortality />}
+          {data.clean_cooking && <NationalCard data={data.clean_cooking} />}
+          {data.basic_sanitation && <NationalCard data={data.basic_sanitation} sanitation />}
           <section>
             <Eyebrow>Organisations with located activities</Eyebrow>
             <p className="mb-4 mt-1.5 text-xs text-muted">
@@ -209,10 +212,10 @@ function LiteracyCard({ data }: { data: NonNullable<RegionSummary["literacy"]> }
       </p>
       <p className="mt-2 text-xs text-muted">
         {data.eligible
-          ? "National literacy rank contributes 15% before the final wellbeing ranking, where local indicators exist."
+          ? "Shown separately; literacy does not contribute to the wellbeing score."
           : data.status === "stale"
-            ? `Latest observation is over ${data.max_age} years old; excluded from wellbeing.`
-            : "Literacy is unavailable; wellbeing uses the available local indicators."}
+            ? `Latest observation is over ${data.max_age} years old; shown as stale on the literacy map.`
+            : "Literacy is unavailable. It does not contribute to wellbeing."}
         {" "}This country-level figure is shared by every district. It does not measure local literacy or NGO impact.
       </p>
       {data.change_pp !== null && data.latest && (
@@ -240,6 +243,56 @@ function LiteracyCard({ data }: { data: NonNullable<RegionSummary["literacy"]> }
       <p className="mt-3 text-xs text-subtle">
         <a href={data.source} target="_blank" rel="noreferrer" className="text-accent hover:underline">World Bank / UNESCO UIS</a>
         {" "}· snapshot updated {data.updated}
+      </p>
+    </section>
+  );
+}
+
+function NationalCard({ data, mortality = false, sanitation = false }: {
+  data: NonNullable<RegionSummary["clean_cooking"]>; mortality?: boolean; sanitation?: boolean;
+}) {
+  const unit = mortality ? " per 1,000 live births" : "%";
+  const title = mortality ? "National under-five mortality" : sanitation ? "National basic sanitation" : "National clean cooking access";
+  return (
+    <section>
+      <Eyebrow>{title}</Eyebrow>
+      <p className="mt-2 text-xl font-semibold tabular-nums">
+        {data.latest ? `${data.latest.value.toFixed(1)}${unit} · ${data.latest.year}` : "No estimate available"}
+      </p>
+      <p className="mt-2 text-xs text-muted">
+        {mortality ? "Deaths before age five; lower is better." : sanitation ? "Population using improved sanitation facilities not shared with other households; higher is better." : "Population with access to clean cooking fuels and technologies; higher is better."}
+        {" "}{data.eligible
+          ? "Shown separately; this indicator does not contribute to the wellbeing score."
+          : data.status === "stale" ? `Over ${data.max_age} years old; shown as stale on its separate map.`
+          : "Unavailable. This indicator does not contribute to wellbeing."}
+        {" "}National estimates shared by every district, not local measurements or evidence of NGO impact.
+      </p>
+      {data.change !== null && data.latest && (
+        <p className="mt-2 text-sm tabular-nums">
+          {data.change >= 0 ? "+" : ""}{data.change.toFixed(1)} {mortality ? "deaths per 1,000 live births" : "percentage points"},
+          {" "}{data.series[0].year}–{data.latest.year}. Separate from the district improvement score.
+        </p>
+      )}
+      {data.series.length > 0 && (
+        <details className="mt-3 text-xs">
+          <summary className="cursor-pointer text-accent">Estimate history ({data.series.length} years)</summary>
+          <p className="mt-2 text-muted">Published estimates; annual values are not independent annual surveys. Gaps are not interpolated by this app.</p>
+          <div className="mt-2 max-h-48 overflow-auto">
+            <table className="w-full tabular-nums">
+              <thead><tr><th className="text-left">Year</th><th className="text-right">{mortality ? "Deaths / 1,000" : "Access (%)"}</th></tr></thead>
+              <tbody>{data.series.map(p => (
+                <tr key={p.year} className="border-b border-line">
+                  <td className="py-1">{p.year}</td><td className="text-right">{p.value.toFixed(1)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </details>
+      )}
+      <p className="mt-3 text-xs text-subtle">
+        <a href={data.source} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+          {mortality ? "World Bank / UN IGME" : sanitation ? "World Bank / WHO–UNICEF JMP" : "World Bank / Tracking SDG 7"}
+        </a>{" "}· snapshot updated {data.updated}
       </p>
     </section>
   );

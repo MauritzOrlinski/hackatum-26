@@ -18,7 +18,7 @@ import json
 from math import log1p
 from statistics import mean
 
-from waterpoint import impact, literacy
+from waterpoint import impact, literacy, national
 
 SECTORS = ("water", "forest", "energy")  # sectors with a measured outcome
 ACTIVITY_SECTORS = (*SECTORS, "other")  # the activity layer also knows everything else
@@ -41,7 +41,7 @@ OUTCOMES = {
     "forest": ("yearly forest loss, in percentage points of year-2000 forest", False),
     "energy": ("night lights, relative to where the district started (see light_change)", True),
 }
-MODES = ("change", "wellbeing", "literacy")  # what the outcome layer shows
+MODES = ("change", "wellbeing", "literacy", *national.INDICATORS)  # what the outcome layer shows
 
 
 def ranks(values: dict[str, float]) -> dict[str, float]:
@@ -175,8 +175,8 @@ def economic_wellbeing(con) -> dict[str, float]:
     - walking time to health care, ranked among all districts (health_access)
     - Relative Wealth Index, ranked within the country (relative_wealth)
 
-    Fresh national literacy contributes 15% before the final rank; missing or stale
-    literacy leaves the original combined value unchanged. No literacy-only districts.
+    National literacy, child mortality and clean cooking are displayed separately
+    and do not contribute to this score.
     A district is scored on the parts it has. The three are not independent: the wealth
     index is itself modelled from satellite imagery. And they are not on one scale: the
     wealth rank compares a district with its own country, the other two with all of Africa.
@@ -184,11 +184,6 @@ def economic_wellbeing(con) -> dict[str, float]:
     parts = (economic_state(con), health_access(con), relative_wealth(con))
     districts = set().union(*parts)
     combined = {r: mean(part[r] for part in parts if r in part) for r in districts}
-    national = literacy.district_ranks(con)
-    combined = {
-        r: (1 - literacy.WEIGHT) * value + literacy.WEIGHT * national[r] if r in national else value
-        for r, value in combined.items()
-    }
     # Averages of ranks bunch up in the middle; ranking them again spreads the districts
     # evenly from 0 to 1, so that the map's "median" is the median district.
     return ranks(combined)
@@ -313,6 +308,8 @@ def outcome_geojson(con, sectors=None, mode: str = "change") -> str:
 
     Only points inside a district with a value are returned, each with the value as `w`.
     """
+    if mode in national.INDICATORS:
+        return national.map_geojson(con, mode)
     if mode == "literacy":
         return literacy.map_geojson(con)
     sectors = _sectors(sectors)
