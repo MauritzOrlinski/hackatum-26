@@ -23,7 +23,7 @@ import {
 } from "./siteLayers";
 import { addFinancialLayer, setFinancialVisible } from "./financialLayer";
 import { addLandLayer } from "./landLayer";
-import type { OutcomeMode, OutcomeScale } from "./palette";
+import type { OutcomeMode } from "./palette";
 import { AFRICA, AFRICA_PADDING, DETAIL_ZOOM } from "./zoom";
 import {
   addWaterPointLayers,
@@ -61,10 +61,11 @@ interface Props {
   indicators: HeatIndicator[];
   /** Show only the activity and water points of these organisations; empty for everyone. */
   orgIds: string[];
+  /** Start zoomed to the activity shown, not on the whole continent. */
+  startAtActivity?: boolean;
   showActivity: boolean;
   showOutcome: boolean;
   outcomeMode: OutcomeMode;
-  outcomeScale: OutcomeScale;
   showFinancial: boolean;
   showWaterPoints: boolean;
   ngoOnly: boolean;
@@ -91,10 +92,10 @@ export function MapView({
   indicators,
   sectors,
   orgIds,
+  startAtActivity = false,
   showActivity,
   showOutcome,
   outcomeMode,
-  outcomeScale,
   showFinancial,
   showWaterPoints,
   ngoOnly,
@@ -113,7 +114,6 @@ export function MapView({
     sectors,
     orgIds,
     outcomeMode,
-    outcomeScale,
     indicators,
   });
   const showActivityRef = useLatest(showActivity);
@@ -135,6 +135,24 @@ export function MapView({
     });
     mapRef.current = map;
     lockToAfrica(map, true);
+    if (startAtActivity) {
+      heat.activity
+        .then((cells) => {
+          const points = cells.features.flatMap((f) =>
+            f.geometry.type === "Point" ? [f.geometry.coordinates] : [],
+          );
+          if (points.length === 0 || mapRef.current !== map) return;
+          const bounds = new maplibregl.LngLatBounds();
+          for (const [lon, lat] of points) bounds.extend([lon, lat]);
+          // not closer than the heat map is drawn at: one cell alone would zoom past it
+          map.fitBounds(bounds, {
+            padding: 120,
+            maxZoom: DETAIL_ZOOM - 2,
+            duration: 0,
+          });
+        })
+        .catch(() => {}); // the continent stays in view
+    }
     let zoomedIn = false;
     map.on("zoom", () => {
       if (map.getZoom() >= DETAIL_ZOOM !== zoomedIn) {
@@ -217,7 +235,7 @@ export function MapView({
     const map = mapRef.current;
     if (map) setHeatFilter(map, filterRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sectorKey, orgKey, outcomeMode, outcomeScale, indicatorKey]);
+  }, [sectorKey, orgKey, outcomeMode, indicatorKey]);
 
   useEffect(() => {
     const map = mapRef.current;

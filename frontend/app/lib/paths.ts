@@ -11,6 +11,10 @@ export const PRIVACY_PATH = "/privacy";
 export const ngoPath = (id: string) =>
   `/market/ngo?id=${encodeURIComponent(id)}`;
 
+/** The map limited to one organisation's activity, zoomed to where it works. */
+export const orgMapPath = (id: string, name: string) =>
+  `/?${new URLSearchParams({ org: id, name })}`;
+
 /** The map with one analysed site selected. */
 export const sitePath = (siteId: string) =>
   `/?site=${encodeURIComponent(siteId)}`;

@@ -5,7 +5,7 @@ import {
 import { Suspense, lazy, useState } from "react";
 import { useSearchParams } from "react-router";
 
-import type { OutcomeMode, OutcomeScale } from "~/components/map/palette";
+import type { OutcomeMode } from "~/components/map/palette";
 import { LegalLinks } from "~/components/legal/LegalLinks";
 import { MapLegend } from "~/components/map/MapLegend";
 import { MapPlaceholder } from "~/components/map/MapPlaceholder";
@@ -57,11 +57,14 @@ export default function MapPage() {
   ]);
   const [indicators, setIndicators] =
     useState<HeatIndicator[]>(ALL_HEAT_INDICATORS);
-  const [orgs, setOrgs] = useState<PickedOrg[]>([]);
+  // /?org=<id>&name=<name> shows one organisation's activity (the "To map" link of its page)
+  const linkedOrg = params.get("org");
+  const [orgs, setOrgs] = useState<PickedOrg[]>(
+    linkedOrg ? [{ id: linkedOrg, name: params.get("name") ?? linkedOrg }] : [],
+  );
   const [showActivity, setShowActivity] = useState(true);
   const [showOutcome, setShowOutcome] = useState(true);
   const [outcomeMode, setOutcomeMode] = useState<OutcomeMode>("change");
-  const [outcomeScale, setOutcomeScale] = useState<OutcomeScale>("relative");
   const [showWaterPoints, setShowWaterPoints] = useState(true);
   const [ngoOnly, setNgoOnly] = useState(false);
   const [showFinancial, setShowFinancial] = useState(true);
@@ -83,10 +86,10 @@ export default function MapPage() {
           indicators={indicators}
           sectors={sectors}
           orgIds={orgs.map((o) => o.id)}
+          startAtActivity={linkedOrg !== null}
           showActivity={showActivity}
           showOutcome={showOutcome}
           outcomeMode={outcomeMode}
-          outcomeScale={outcomeScale}
           showFinancial={showFinancial}
           showWaterPoints={showWaterPoints}
           ngoOnly={ngoOnly}
@@ -122,8 +125,6 @@ export default function MapPage() {
             onShowOutcome={setShowOutcome}
             outcomeMode={outcomeMode}
             onOutcomeMode={setOutcomeMode}
-            outcomeScale={outcomeScale}
-            onOutcomeScale={setOutcomeScale}
             showFinancial={showFinancial}
             onShowFinancial={setShowFinancial}
             showWaterPoints={showWaterPoints}
