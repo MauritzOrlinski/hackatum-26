@@ -15,32 +15,41 @@ WEAK = {"name": "New NGO", "activities": 3, "first_year": 2018, "last_year": 201
 TODAY = date(2026, 11, 28)
 
 
-def test_scorecard_gives_full_points_to_a_long_broad_record_and_few_to_a_thin_one():
+def test_scorecard_gives_full_points_to_a_long_broad_record_with_impact_and_few_to_a_thin_one():
+    proven = market.model_rate(STRONG | {"measured": 40, "improved": 20}, TODAY)
     strong = market.model_rate(STRONG, TODAY)
     weak = market.model_rate(WEAK, TODAY)
-    assert strong["score"] == 100 and strong["rating"] == "A"
-    assert weak["rating"] == "E" and weak["score"] < 10
+    assert proven["score"] == 100 and proven["rating"] == "A"
+    # without a measured district the impact factor reads as chance: a third of its 40 points
+    assert strong["score"] == pytest.approx(60 + 40 / 3, abs=0.1)
+    assert weak["rating"] == "D" and weak["score"] < 20
     assert {f["factor"]: f["points"] for f in weak["factors"]}["Active recently"] == 0  # last start 2019
 
 
-def test_improved_districts_move_the_score_and_an_unmeasured_ngo_keeps_its_record():
-    points = lambda **districts: market.scorecard(WEAK | districts, TODAY)[-1]["points"]
-    assert points() == 0 and points(measured=0, improved=0) == 0
-    assert points(measured=40, improved=8) == 0  # exactly the chance rate
-    assert points(measured=40, improved=20) == 10 and points(measured=40, improved=0) == -5
-    # one lucky district says little: it is pulled towards the chance rate
-    assert 0 < points(measured=1, improved=1) < 5
-    record = market.model_rate(WEAK, TODAY)["score"]
-    assert market.model_rate(WEAK | {"measured": 40, "improved": 20}, TODAY)["score"] == pytest.approx(record + 10)
-    assert market.model_rate(STRONG | {"measured": 40, "improved": 20}, TODAY)["score"] == 100  # capped
+def test_improved_districts_are_the_largest_factor_and_few_districts_say_little():
+    points = lambda **districts: market.scorecard(WEAK | districts, TODAY)[0]["points"]
+    chance = pytest.approx(40 / 3, abs=0.1)
+    assert points() == chance and points(measured=40, improved=8) == chance
+    assert points(measured=40, improved=20) == 40 and points(measured=40, improved=0) == 0
+    # one lucky district is pulled towards the chance rate
+    assert 14 < points(measured=1, improved=1) < 25
+    rate = lambda improved: market.model_rate(STRONG | {"measured": 40, "improved": improved}, TODAY)["rate_pct"]
+    assert rate(20) < rate(8) < rate(0)
 
 
-def test_rate_is_risk_free_plus_premium_plus_expected_loss():
-    a = market.rate_from_score(90)
-    # rating A: 1 % default, 60 % of the loan lost -> 0.6 points of expected loss
-    assert (a["risk_free_pct"], a["risk_premium_pct"], a["expected_loss_pct"]) == (4.5, 1.0, 0.6)
+def test_rate_is_risk_free_plus_premium_plus_expected_loss_and_falls_with_every_point():
+    a = market.rate_from_score(40)  # the lowest score of rating A
+    # 1 % default, 60 % of the loan lost -> 0.6 points of expected loss
+    assert (a["rating"], a["risk_free_pct"], a["risk_premium_pct"], a["expected_loss_pct"]) == ("A", 4.5, 1.0, 0.6)
     assert a["rate_pct"] == pytest.approx(6.1)
-    assert market.rate_from_score(10)["rate_pct"] > market.rate_from_score(40)["rate_pct"] > a["rate_pct"]
+    best = market.rate_from_score(100)
+    assert best["rate_pct"] == pytest.approx(4.5 + 0.5 + 0.3) and best["rating"] == "A"
+    # no jump at a rating limit, and no two scores with the same rate
+    assert market.rate_from_score(39.9)["rating"] == "B"
+    assert market.rate_from_score(39.9)["rate_pct"] == pytest.approx(6.1, abs=0.05)
+    rates = [market.rate_from_score(score)["rate_pct"] for score in range(0, 101, 5)]
+    assert rates == sorted(rates, reverse=True) and len(set(rates)) == len(rates)
+    assert rates[0] == pytest.approx(4.5 + 8.0 + 12.0)  # rating E at its lowest
 
 
 def test_quotes_pull_the_rate_towards_their_median_and_may_go_below_ours():

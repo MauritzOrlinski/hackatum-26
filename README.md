@@ -356,16 +356,17 @@ per district and does not change with the organisation.
 
 The second page treats every NGO as a borrower (`backend/src/waterpoint/market.py`).
 
-- **Our rate** comes from a scorecard over the NGO's records (track record, number of activities,
-  sites and water points, funders, countries, recent activity, reported budget). On top of the
-  record, the share of its measured districts that improved (see "Did an NGO contribute?") moves
-  the score by up to +10 points (twice the chance rate) or -5 (clearly below it); an NGO at the
-  chance rate, or without a measured district, gets 0. The share is pulled towards the chance
-  rate as if ten more districts had done as chance would, so a single district says little.
-  This assumes that an NGO whose districts improve is a better borrower; we have no repayment
-  data to test that. The score gives a rating
-  from A to E, the rating a probability of default, and
+- **Our rate** comes from a score out of 100. The largest part, 40 points, is impact: the
+  share of the NGO's measured districts that improved (see "Did an NGO contribute?"), from no
+  points at 10 % to all at 40 %. The share is pulled towards the 20 % chance rate as if ten
+  more districts had done as chance would, so one district says little, and an NGO without a
+  measured district is read as chance (a third of the points). The other 60 points are its
+  record: track record 15, activities and sites 12, funders 12, recent activity 9, countries 6,
+  reported budget 6. The score gives a rating from A to E (limits 40, 30, 22, 15), and
   `rate = risk-free rate + risk premium + probability of default × loss given default`.
+  Premium and default probability move evenly between the rating limits, so every point of
+  score lowers the rate: from 24.5 % at score 0 to 5.3 % at 100. That an NGO whose districts
+  improve is a better borrower is our assumption; there is no repayment data to test it.
 - **Quotes**: on an NGO's page anyone can enter the yearly rate at which they would lend.
 - **Market rate**: our rate blended with the median quote. Our rate counts like five quotes, so
   a few quotes move it a little and many replace it. There is no floor: a market that quotes

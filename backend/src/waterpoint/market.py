@@ -16,6 +16,7 @@ give plausible rates, not benchmarks from data. And a quote is a statement, not 
 """
 
 from datetime import UTC, date, datetime
+from itertools import pairwise
 from math import log10
 
 from waterpoint import contribution, impact
@@ -33,23 +34,25 @@ ASSUMPTIONS = {
 }
 # rating -> (lowest score, probability of default per year, risk premium in percentage points).
 # Placeholders, to be replaced by default rates of comparable lenders. The score limits are
-# set so that the rated NGOs spread over the five ratings (about 8, 14, 22, 26 and 30 %).
+# set so that the rated NGOs spread over the five ratings; most have a thin record and no
+# measured district, and sit in D and E. Between two limits the numbers move evenly
+# (rating_of), so they hold exactly only at the lowest score of each rating.
 RATINGS = [
-    ("A", 65, 0.01, 1.0),
-    ("B", 50, 0.025, 2.0),
-    ("C", 35, 0.05, 3.5),
-    ("D", 20, 0.10, 5.5),
+    ("A", 40, 0.01, 1.0),
+    ("B", 30, 0.025, 2.0),
+    ("C", 22, 0.05, 3.5),
+    ("D", 15, 0.10, 5.5),
     ("E", 0, 0.20, 8.0),
 ]
+BEST = ("", 100, 0.005, 0.5)  # what a perfect score would get: the end of the scale above rating A
 MIN_ACTIVITIES = 1  # every NGO with a record can be quoted; with few records it starts at the lowest rating
 FIRST_PLAUSIBLE_YEAR = 1980  # water point registries carry install years such as 1924
 MAX_QUOTE_PCT = 100.0
 IMPACT_PRIOR = 10  # districts at the chance rate added to every NGO's count (see improved_share)
-# Share of districts improved at which the impact factor is at its worst and at its best. The
-# chance rate of 0.2 lies a third of the way, which with the two limits below is 0 points.
+# Share of districts improved at which the impact factor gives no points and all of them. The
+# chance rate of 0.2 lies a third of the way.
 IMPACT_RANGE = (0.1, 0.4)
-IMPACT_MALUS = 5  # points lost when clearly fewer districts improved than by chance
-IMPACT_BONUS = 10  # points won when twice as many improved as by chance
+IMPACT_POINTS = 40  # of the 100 points of the score
 
 
 # --- rate estimation ----------------------------------------------------------
@@ -70,18 +73,17 @@ def improved_share(improved: int, measured: int) -> float:
 def scorecard(features: dict, today: date | None = None) -> list[dict]:
     """The factors of the score, each with what was measured and its points.
 
-    All of them are proxies read from activity records, not from accounts:
+    The largest is a result, not a record:
+      impact         the share of its measured districts that improved (contribution.py),
+                     IMPACT_POINTS of the 100. An NGO without a measured district is read
+                     as the chance rate, a third of those points: neither proven nor ruled out
+    The rest are proxies read from activity records, not from accounts:
       track record   years between the first and the latest activity
       scale          activities, sites and water points on record
       funders        different funders named on those activities (fewer = more dependent)
       spread         countries worked in
       still active   whether an activity started in the last three years
       budget         reported budget of the activities, where reported
-    and one that is not a record but a result:
-      impact         the share of its measured districts that improved (contribution.py).
-                     It moves the score from IMPACT_MALUS below to IMPACT_BONUS above the
-                     record; an NGO without a measured district gets 0, so its rate is the
-                     one its record gives
     """
     year = (today or date.today()).year
     first, last = features.get("first_year"), features.get("last_year")
@@ -89,35 +91,36 @@ def scorecard(features: dict, today: date | None = None) -> list[dict]:
     budget = features.get("budget_usd") or 0
     measured, improved = features.get("measured") or 0, features.get("improved") or 0
     factors = [
-        ("Track record", f"{years} years", 25, _scale(years, 0, 15)),
-        ("Activities and sites on record", str(features["activities"]), 20, _scale(log10(features["activities"]), 0.5, 2.5)),
-        ("Funders", str(features["funders"]), 20, _scale(features["funders"], 0, 8)),
-        ("Countries", str(features["countries"]), 10, _scale(features["countries"], 1, 6)),
-        ("Active recently", "yes" if last and last >= year - 3 else "no", 15, 1.0 if last and last >= year - 3 else 0.0),
-        ("Reported budget", f"${budget:,.0f}" if budget else "none reported", 10,
+        ("Districts improved", f"{improved} of {measured}" if measured else "none measured", IMPACT_POINTS,
+         _scale(improved_share(improved, measured), *IMPACT_RANGE)),
+        ("Track record", f"{years} years", 15, _scale(years, 0, 15)),
+        ("Activities and sites on record", str(features["activities"]), 12, _scale(log10(features["activities"]), 0.5, 2.5)),
+        ("Funders", str(features["funders"]), 12, _scale(features["funders"], 0, 8)),
+        ("Countries", str(features["countries"]), 6, _scale(features["countries"], 1, 6)),
+        ("Active recently", "yes" if last and last >= year - 3 else "no", 9, 1.0 if last and last >= year - 3 else 0.0),
+        ("Reported budget", f"${budget:,.0f}" if budget else "none reported", 6,
          _scale(log10(budget), 5, 8) if budget > 0 else 0.0),
     ]  # fmt: skip
-    record = [
+    return [
         {"factor": name, "value": value, "points": round(share * most, 1), "max_points": most}
         for name, value, most, share in factors
-    ]
-    # on top of the record: points won or lost by what happened where the NGO worked
-    reach = IMPACT_BONUS + IMPACT_MALUS
-    impact_points = reach * _scale(improved_share(improved, measured), *IMPACT_RANGE) - IMPACT_MALUS
-    return [
-        *record,
-        {
-            "factor": "Districts improved",
-            "value": f"{improved} of {measured}" if measured else "none measured",
-            "points": round(impact_points, 1),
-            "max_points": IMPACT_BONUS,
-        },
     ]
 
 
 def rating_of(score: float) -> tuple[str, float, float]:
-    """(rating, probability of default, risk premium) for a score from 0 to 100."""
-    return next((name, pd, premium) for name, floor, pd, premium in RATINGS if score >= floor)
+    """(rating, probability of default, risk premium) for a score from 0 to 100.
+
+    The rating is the step the score has reached. The two numbers do not jump at a step: at
+    the lowest score of a rating they are the rating's own, and from there they move evenly
+    towards those of the next better one (above the best rating, towards BEST at 100). So
+    every point of score lowers the rate a little, and two NGOs of one rating differ.
+    """
+    steps = [BEST, *RATINGS]  # best first
+    for (_, above, pd_above, premium_above), (name, floor, pd, premium) in pairwise(steps):
+        if score >= floor:
+            share = (score - floor) / (above - floor)
+            return name, pd + share * (pd_above - pd), premium + share * (premium_above - premium)
+    raise ValueError(f"score {score} is below every rating")
 
 
 def rate_from_score(score: float) -> dict:
@@ -127,9 +130,9 @@ def rate_from_score(score: float) -> dict:
     return {
         "score": round(score, 1),
         "rating": rating,
-        "probability_of_default": pd,
+        "probability_of_default": round(pd, 4),
         "risk_free_pct": ASSUMPTIONS["risk_free_pct"],
-        "risk_premium_pct": premium,
+        "risk_premium_pct": round(premium, 2),
         "expected_loss_pct": round(expected_loss, 2),
         "rate_pct": round(ASSUMPTIONS["risk_free_pct"] + premium + expected_loss, 2),
     }
@@ -138,8 +141,7 @@ def rate_from_score(score: float) -> dict:
 def model_rate(features: dict, today: date | None = None) -> dict:
     """Scorecard and rate for one NGO."""
     factors = scorecard(features, today)
-    score = min(100.0, max(0.0, sum(f["points"] for f in factors)))
-    return {**rate_from_score(score), "factors": factors}
+    return {**rate_from_score(sum(f["points"] for f in factors)), "factors": factors}
 
 
 # --- order book ---------------------------------------------------------------
