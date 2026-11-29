@@ -11,9 +11,7 @@ import type { MapSector } from "~/lib/api";
 import {
   HEAT_STYLE,
   type HeatLayer,
-  OUTCOME_RAMP,
   type OutcomeMode,
-  type OutcomeScale,
   heatColor,
 } from "./palette";
 import { DETAIL_FULL_ZOOM, DETAIL_ZOOM, EMPTY } from "./zoom";
@@ -30,29 +28,16 @@ export interface HeatFilter {
   /** Organisation ids; empty for everyone. Applies to the activity only. */
   orgIds: string[];
   outcomeMode: OutcomeMode;
-  outcomeScale: OutcomeScale;
 }
 
 function dataUrl(layer: HeatLayer, filter: HeatFilter): string {
   const params = new URLSearchParams({ sectors: filter.sectors.join(",") });
   if (layer === "activity")
     for (const id of filter.orgIds) params.append("org", id);
-  else {
-    params.set("mode", filter.outcomeMode);
-    params.set("scale", filter.outcomeScale);
-  }
+  else params.set("mode", filter.outcomeMode);
   return `/api/heatmap/${layer}?${params}`;
 }
 const MAX_ZOOM = DETAIL_FULL_ZOOM + 1;
-
-/** Opacity of a layer's colour by heat density, as a paint expression. */
-const colorRamp = (layer: HeatLayer, ramp: [number, number][]) =>
-  [
-    "interpolate",
-    ["linear"],
-    ["heatmap-density"],
-    ...ramp.flatMap(([density, alpha]) => [density, heatColor(layer, alpha)]),
-  ] as maplibregl.ExpressionSpecification;
 
 const LAYERS = ["outcome", "activity"] as const;
 
@@ -131,12 +116,15 @@ export function addHeatLayers(
             MAX_ZOOM,
             style.radiusAtZoom0 * 2 ** MAX_ZOOM,
           ],
-          "heatmap-color": colorRamp(
-            layer,
-            layer === "outcome"
-              ? OUTCOME_RAMP[filter.outcomeScale]
-              : style.ramp,
-          ),
+          "heatmap-color": [
+            "interpolate",
+            ["linear"],
+            ["heatmap-density"],
+            ...style.ramp.flatMap(([density, alpha]) => [
+              density,
+              heatColor(layer, alpha),
+            ]),
+          ] as maplibregl.ExpressionSpecification,
           // fade out while the single sites and water points fade in
           "heatmap-opacity": [
             "interpolate",
@@ -155,15 +143,10 @@ export function addHeatLayers(
   show(map, filter, data);
 }
 
-/** Reload both heat maps for another choice of sectors, organisations, mode or scale. */
+/** Reload both heat maps for another choice of sectors and organisations. */
 export function setHeatFilter(map: maplibregl.Map, filter: HeatFilter) {
   if (!map.getLayer(layerId("activity"))) return; // the map has not loaded yet
   show(map, filter);
-  map.setPaintProperty(
-    layerId("outcome"),
-    "heatmap-color",
-    colorRamp("outcome", OUTCOME_RAMP[filter.outcomeScale]),
-  );
   // A few organisations leave scattered cells that would hardly show at all.
   map.setPaintProperty(
     layerId("activity"),
