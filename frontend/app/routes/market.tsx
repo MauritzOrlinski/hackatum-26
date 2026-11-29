@@ -40,11 +40,6 @@ export default function MarketPage() {
   return (
     <Page>
       <h1 className="text-3xl font-semibold tracking-tight">Market</h1>
-      <p className="mt-2 max-w-3xl text-sm text-muted">
-        Every NGO as a borrower. Our rate comes from its record; the market rate
-        moves as people quote the rate at which they would lend. Lowest market
-        rate first.
-      </p>
 
       <div className="mt-6 max-w-sm">
         <SearchInput value={q} onChange={search} placeholder="Search NGOs" />

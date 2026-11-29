@@ -37,9 +37,6 @@ export function AppHeader() {
           </NavLink>
         ))}
       </nav>
-      <p className="ml-auto hidden text-xs text-subtle md:block">
-        Open data on who works where, and what changed there
-      </p>
     </header>
   );
 }
