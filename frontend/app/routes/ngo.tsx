@@ -24,7 +24,7 @@ import {
   setTracked,
 } from "~/lib/api";
 import { formatRate } from "~/lib/format";
-import { MARKET_PATH } from "~/lib/paths";
+import { MARKET_PATH, orgMapPath } from "~/lib/paths";
 import { APP_NAME } from "~/lib/theme";
 import { useAsync } from "~/lib/useAsync";
 
@@ -64,6 +64,7 @@ export default function NgoPage() {
           (state.data.profile || state.data.book ? (
             <NgoView
               key={id}
+              id={id}
               name={
                 state.data.book?.name ??
                 state.data.profile?.organisation.name ??
@@ -82,11 +83,13 @@ export default function NgoPage() {
 }
 
 function NgoView({
+  id,
   name,
   initialBook,
   estimates,
   contribution,
 }: {
+  id: string;
   name: string;
   /** Null for an organisation that is not rated: only NGOs are. */
   initialBook: MarketBook | null;
@@ -101,7 +104,15 @@ function NgoView({
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">{name}</h1>
         {book && <RatingBadge rating={book.rating} />}
-        {book && <TrackButton ngoId={book.id} />}
+        <div className="ml-auto flex items-center gap-2">
+          {/* only where there is something to see: an NGO with a located activity */}
+          {contribution && (
+            <Link to={orgMapPath(id, name)} className={headerButton}>
+              To map
+            </Link>
+          )}
+          {book && <TrackButton ngoId={book.id} />}
+        </div>
       </header>
 
       {book ? (
@@ -153,6 +164,9 @@ function NgoView({
   );
 }
 
+const headerButton =
+  "inline-flex h-9 items-center rounded-lg border border-line bg-surface px-3 text-sm font-medium shadow-card hover:bg-canvas";
+
 /** Follow or stop following the NGO; only shown to a signed-in account. */
 function TrackButton({ ngoId }: { ngoId: string }) {
   const { account, setAccount } = useAccount();
@@ -162,7 +176,7 @@ function TrackButton({ ngoId }: { ngoId: string }) {
     <button
       type="button"
       onClick={() => setTracked(ngoId, !tracked).then(setAccount)}
-      className="ml-auto h-9 rounded-lg border border-line bg-surface px-3 text-sm font-medium shadow-card hover:bg-canvas"
+      className={headerButton}
     >
       {tracked ? "Tracking" : "Track"}
     </button>

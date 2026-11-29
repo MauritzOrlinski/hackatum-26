@@ -61,6 +61,8 @@ interface Props {
   indicators: HeatIndicator[];
   /** Show only the activity and water points of these organisations; empty for everyone. */
   orgIds: string[];
+  /** Start zoomed to the activity shown, not on the whole continent. */
+  startAtActivity?: boolean;
   showActivity: boolean;
   showOutcome: boolean;
   outcomeMode: OutcomeMode;
@@ -90,6 +92,7 @@ export function MapView({
   indicators,
   sectors,
   orgIds,
+  startAtActivity = false,
   showActivity,
   showOutcome,
   outcomeMode,
@@ -132,6 +135,24 @@ export function MapView({
     });
     mapRef.current = map;
     lockToAfrica(map, true);
+    if (startAtActivity) {
+      heat.activity
+        .then((cells) => {
+          const points = cells.features.flatMap((f) =>
+            f.geometry.type === "Point" ? [f.geometry.coordinates] : [],
+          );
+          if (points.length === 0 || mapRef.current !== map) return;
+          const bounds = new maplibregl.LngLatBounds();
+          for (const [lon, lat] of points) bounds.extend([lon, lat]);
+          // not closer than the heat map is drawn at: one cell alone would zoom past it
+          map.fitBounds(bounds, {
+            padding: 120,
+            maxZoom: DETAIL_ZOOM - 2,
+            duration: 0,
+          });
+        })
+        .catch(() => {}); // the continent stays in view
+    }
     let zoomedIn = false;
     map.on("zoom", () => {
       if (map.getZoom() >= DETAIL_ZOOM !== zoomedIn) {
