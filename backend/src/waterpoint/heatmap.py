@@ -23,7 +23,7 @@ from waterpoint import impact, literacy, national
 SECTORS = ("water", "forest", "energy")  # sectors with a measured outcome
 ACTIVITY_SECTORS = (*SECTORS, "other")  # the activity layer also knows everything else
 ACTIVITY_CELL_DEG = 0.1  # about 11 km
-OUTCOME_CELL_DEG = 0.2  # outcomes are per district, a finer grid would add nothing
+OUTCOME_CELL_DEG = 0.3  # outcomes are per district and blurred on the map; a finer grid only adds weight
 AFRICA_BBOX = (-18.0, -35.0, 52.0, 38.0)  # west, south, east, north
 MIN_DISTRICTS = 3  # fewer districts with a value than this cannot be ranked
 MIN_WATER_POINTS = 10  # visits with a known status in each window, for a share to mean something
@@ -308,10 +308,11 @@ def outcome_geojson(con, sectors=None, mode: str = "change") -> str:
 
     Only points inside a district with a value are returned, each with the value as `w`.
     """
+    # national indicators: filled countries, built once per database version
     if mode in national.INDICATORS:
-        return national.map_geojson(con, mode)
+        return impact._cached(("national-map", mode), lambda: national.map_geojson(con, mode))
     if mode == "literacy":
-        return literacy.map_geojson(con)
+        return impact._cached(("national-map", mode), lambda: literacy.map_geojson(con))
     sectors = _sectors(sectors)
 
     def build() -> str:

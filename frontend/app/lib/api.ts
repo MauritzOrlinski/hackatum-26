@@ -367,3 +367,47 @@ export async function postQuote(
   if (!res.ok) throw new Error(`The quote was not accepted (${res.status}).`);
   return res.json();
 }
+
+/** What the user enters for a repayment check; an empty field is "not known". */
+export interface RepaymentInput {
+  loan_amount: number;
+  years: number;
+  annual_income: number | null;
+  operating_costs: number | null;
+  available_cash: number | null;
+  existing_debt_service: number | null;
+}
+
+/** Result of stress-testing a loan to an NGO at its market rate. */
+export interface RepaymentCheck {
+  status: "assessed" | "insufficient_financial_data" | "no_cash_flow_capacity";
+  loan_rate_pct: number;
+  missing_information: string[];
+  /** Income minus operating costs: what is left to serve debt. */
+  cash_flow_for_debt: number | null;
+  /** Lowest yearly ratio of that cash flow to the debt payments; 1.25 is the usual minimum. */
+  dscr_min: number | null;
+  max_affordable_loan: number | null;
+  /** Share of stress scenarios in which the loan is repaid on time, and its sensitivity range. */
+  repaid_share: number | null;
+  repaid_share_range: [number, number] | null;
+  risk_category: string;
+  risk_factors: string[];
+  scenarios: number | null;
+  /** The scenario failures as a default rate per year, and the loan rate that goes with it. */
+  yearly_default_rate: number | null;
+  rate_at_that_risk_pct: number | null;
+}
+
+export async function postRepaymentCheck(
+  id: string,
+  input: RepaymentInput,
+): Promise<RepaymentCheck> {
+  const res = await fetch(`/api/market/${encodeURIComponent(id)}/repayment`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw new Error(`The check could not be run (${res.status}).`);
+  return res.json();
+}

@@ -222,6 +222,14 @@ et al. 2019, HDX, CC BY) plus OpenStreetMap. Rural networks in OpenStreetMap are
 and facilities are attached to their nearest junction within 2.5 km and the straight stretch is
 added. The first site needed almost five minutes of downloads; later runs use the cache.
 
+## How the map stays fast
+
+The map page shows at once and loads only what the current view needs: the two heat maps at
+the start (about 0.5 MB), the analysed sites in the background, and water points and financial
+access points only once zoomed in. Water points are requested per map window (`bbox`), since
+there are 440,000 of them. The large layers are compressed once per database version and
+browsers may reuse them for five minutes.
+
 ## Run the app
 
 ```sh
@@ -234,9 +242,9 @@ The Vite dev server proxies `/api/*` to the backend.
 | Endpoint | Returns |
 |---|---|
 | `GET /health` | status and row counts |
-| `GET /aois` | GeoJSON FeatureCollection of all site and control geometries |
+| `GET /aois` | GeoJSON FeatureCollection of all site and control outlines, simplified for the map |
 | `GET /aois/{id}/timeseries?indicator=ndvi_dry\|ntl` | site and control series plus `install_date`; `id` may be a point, site or control id |
-| `GET /water-points?org=` | all WPDx points as slim GeoJSON (id, `status_id`, `install_year`), gzip-compressed; with `org` (repeatable) only those organisations' points |
+| `GET /water-points?bbox=&org=` | WPDx points as slim GeoJSON (id, `status_id`, `install_year`); `bbox` (west,south,east,north) limits them to a map window, `org` (repeatable) to organisations |
 | `GET /heatmap/activity?sectors=&org=`, `GET /heatmap/outcome?sectors=` | weighted grid points for the map's two heat maps; `sectors` is a comma-separated choice of water, forest, energy and (activity only) other, `org` (repeatable) limits the activity to organisations |
 | `GET /regions/at?lon=&lat=` | the district at a point: yearly indicators and organisations with shares |
 | `GET /water-points/{wpdx_id}` | details of one water point (URL-encode the `+` in the id) |
@@ -278,7 +286,7 @@ Night lights are scored in three steps (`remove_background`, `light_change`):
    unrelated to the starting brightness across Africa.
 3. A district without detectable light in both periods counts as unchanged.
 
-The legend has a switch for the orange layer: **Change** (the improvement above) or **Wellbeing & opportunity** (`GET /heatmap/outcome?mode=wellbeing`), how well off a district is today. It is the
+The legend has a switch for the orange layer: **Change** (the improvement above) or **Economic wellbeing** (`GET /heatmap/outcome?mode=wellbeing`), how well off a district is today. It is the
 mean of up to three ranks: night-light brightness in 2021–25 and walking time to health care,
 each ranked among all African districts, and the Relative Wealth Index, ranked within the
 country because it is only relative within a country. A district is scored on the parts it has.
@@ -364,6 +372,17 @@ against the country) and the list of activities.
 | `GET /market?q=&limit=` | rated NGOs with our rate, market rate and number of quotes |
 | `GET /market/{id}/book` | one NGO: scorecard, rate build-up, quotes |
 | `POST /market/{id}/quotes` with `{"rate_pct": 7.5}` | records a quote, returns the updated book |
+| `POST /market/{id}/repayment` with loan and finances | stress test of a loan at the market rate; nothing is stored |
+
+**Could it repay?** On an NGO's page a loan (amount, years) and the NGO's finances (yearly
+income, operating costs, cash, payments on existing debt) can be entered. The funding engine in
+`backend/src/waterpoint/funding/` (see `docs/funding-review.md`) then runs 10,000 scenarios of
+income swings, late funding and cost shocks at the NGO's market rate and reports the share
+repaid on time, the debt cover (DSCR) and the largest affordable loan. `market.repayment_check`
+turns the share of failing scenarios into a default rate per year and the loan rate that would
+go with it. We hold no accounts, so the figures are whatever the user types, and the result is
+a scenario rate under assumed conditions, not a validated probability of default. It does not
+change the market rate.
 
 ## Deploy (Render, free plan)
 
@@ -474,8 +493,8 @@ New indicators are just new `indicator` values.
 
 The **Literacy** map toggle shows fresh national adult literacy percentages on a fixed
 0–100% colour scale, using province polygons with the same value throughout each country.
-Grey marks missing or stale observations. Selecting Literacy turns off NGO activity; it
-can be re-enabled separately. Click a district for the observation year and history.
+Grey marks missing or stale observations. While a national indicator is shown, the NGO activity
+heat is hidden; it returns with the Change or Economic wellbeing mode. Click a district for the observation year and history.
 
 ### Basic sanitation
 

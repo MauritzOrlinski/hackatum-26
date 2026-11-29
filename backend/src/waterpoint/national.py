@@ -1,4 +1,5 @@
 """National health and household-energy context, bundled for offline use."""
+
 import json
 from datetime import date
 from functools import lru_cache
@@ -25,10 +26,15 @@ def context(indicator, country, *, year=None):
     latest = series[-1] if series else None
     eligible = latest is not None and year - latest["year"] <= MAX_AGE
     return {
-        "scope": "national", "source": data["source"], "updated": data["updated"],
-        "series": series, "latest": latest, "eligible": eligible,
+        "scope": "national",
+        "source": data["source"],
+        "updated": data["updated"],
+        "series": series,
+        "latest": latest,
+        "eligible": eligible,
         "status": "included" if eligible else "stale" if latest else "missing",
-        "max_age": MAX_AGE, "weight": WEIGHT if eligible else 0,
+        "max_age": MAX_AGE,
+        "weight": WEIGHT if eligible else 0,
         "change": series[-1]["value"] - series[0]["value"] if len(series) >= 2 else None,
     }
 
@@ -45,14 +51,19 @@ def district_ranks(con, indicator):
 def map_geojson(con, indicator):
     features = []
     for country, geometry in con.execute(
-        "SELECT country, ST_AsGeoJSON(geom) FROM region WHERE level = 1"
+        "SELECT country, ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, 0.02)) FROM region WHERE level = 1"
     ).fetchall():
         data = context(indicator, country)
-        features.append({
-            "type": "Feature", "geometry": json.loads(geometry),
-            "properties": {
-                "country": country, "value": data["latest"]["value"] if data["eligible"] else None,
-                "year": data["latest"]["year"] if data["latest"] else None, "status": data["status"],
-            },
-        })
+        features.append(
+            {
+                "type": "Feature",
+                "geometry": json.loads(geometry),
+                "properties": {
+                    "country": country,
+                    "value": data["latest"]["value"] if data["eligible"] else None,
+                    "year": data["latest"]["year"] if data["latest"] else None,
+                    "status": data["status"],
+                },
+            }
+        )
     return json.dumps({"type": "FeatureCollection", "features": features}, separators=(",", ":"))

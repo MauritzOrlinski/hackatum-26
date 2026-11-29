@@ -1,29 +1,29 @@
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { DistrictPanel } from "~/components/map/DistrictPanel";
-import type { OutcomeMode } from "~/components/map/heatLayers";
+import { type OutcomeMode, isNationalMode } from "~/components/map/palette";
 import { MapLegend } from "~/components/map/MapLegend";
+import { MapPlaceholder } from "~/components/map/MapPlaceholder";
 import { MapToolbar, type PickedOrg } from "~/components/map/MapToolbar";
-import { MapView } from "~/components/map/MapView";
 import { SitePanel } from "~/components/map/SitePanel";
 import { ErrorBoundary } from "~/components/ui/ErrorBoundary";
 import { Notice } from "~/components/ui/Notice";
 import { Sheet } from "~/components/ui/Sheet";
 import { type AoiCollection, fetchAois, type MapSector } from "~/lib/api";
 import { APP_NAME } from "~/lib/theme";
-import type { Route } from "./+types/map";
+import { useAsync } from "~/lib/useAsync";
 
 export function meta() {
   return [{ title: `Map · ${APP_NAME}` }];
 }
 
-const NO_SITES: AoiCollection = { type: "FeatureCollection", features: [] };
+// The map library is large. Loading it apart from the page lets the placeholder show at once.
+const MapView = lazy(() =>
+  import("~/components/map/MapView").then((m) => ({ default: m.MapView })),
+);
 
-export async function clientLoader() {
-  // Without the list of analysed sites the map still works: heat maps, search, districts.
-  return { aois: await fetchAois().catch(() => NO_SITES) };
-}
+const NO_SITES: AoiCollection = { type: "FeatureCollection", features: [] };
 
 /** What the right-hand sheet shows: an analysed site, a district, or nothing. */
 type Selection =
@@ -31,8 +31,11 @@ type Selection =
   | { kind: "district"; lon: number; lat: number }
   | null;
 
-export default function MapPage({ loaderData }: Route.ComponentProps) {
-  const { aois } = loaderData;
+export default function MapPage() {
+  // The analysed sites are only visible when zoomed in, so the page does not wait for
+  // them: the map and its heat maps show at once, the sites follow.
+  const sites = useAsync(fetchAois, []);
+  const aois = sites.status === "ready" ? sites.data : NO_SITES;
   // /?site=<id> opens a site directly (links from the organisation pages)
   const [params] = useSearchParams();
   const initialSite = params.get("site");
@@ -53,6 +56,7 @@ export default function MapPage({ loaderData }: Route.ComponentProps) {
   const [ngoOnly, setNgoOnly] = useState(false);
   const [showFinancial, setShowFinancial] = useState(true);
   const [zoomedIn, setZoomedIn] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
 
   const selectedSite = selection?.kind === "site" ? selection.pointId : null;
   const sectorOf = (pointId: string) =>
@@ -61,21 +65,29 @@ export default function MapPage({ loaderData }: Route.ComponentProps) {
 
   return (
     <main className="relative h-[calc(100dvh-3.5rem)] overflow-hidden">
-      <MapView
-        aois={aois}
-        selectedPointId={selectedSite}
-        sectors={sectors}
-        orgIds={orgs.map((o) => o.id)}
-        showActivity={showActivity}
-        showOutcome={showOutcome}
-        outcomeMode={outcomeMode}
-        showFinancial={showFinancial}
-        showWaterPoints={showWaterPoints}
-        ngoOnly={ngoOnly}
-        onSelect={(pointId) => setSelection({ kind: "site", pointId })}
-        onMapClick={(lon, lat) => setSelection({ kind: "district", lon, lat })}
-        onDetailChange={setZoomedIn}
-      />
+      <Suspense fallback={null}>
+        <MapView
+          aois={aois}
+          selectedPointId={selectedSite}
+          sectors={sectors}
+          orgIds={orgs.map((o) => o.id)}
+          // filled countries of a national indicator would hide the activity heat; it returns
+          // with the previous mode, the switch keeps the user's choice
+          showActivity={showActivity && !isNationalMode(outcomeMode)}
+          showOutcome={showOutcome}
+          outcomeMode={outcomeMode}
+          showFinancial={showFinancial}
+          showWaterPoints={showWaterPoints}
+          ngoOnly={ngoOnly}
+          onSelect={(pointId) => setSelection({ kind: "site", pointId })}
+          onMapClick={(lon, lat) =>
+            setSelection({ kind: "district", lon, lat })
+          }
+          onDetailChange={setZoomedIn}
+          onReady={() => setMapReady(true)}
+        />
+      </Suspense>
+      <MapPlaceholder gone={mapReady} />
 
       <ErrorBoundary>
         <MapToolbar
@@ -114,7 +126,8 @@ export default function MapPage({ loaderData }: Route.ComponentProps) {
           </Sheet>
         }
       >
-        {selection?.kind === "site" && (
+        {/* a site opened by link waits for the site list, which says what kind of site it is */}
+        {selection?.kind === "site" && sites.status !== "loading" && (
           <SitePanel
             pointId={selection.pointId}
             sector={sectorOf(selection.pointId)}

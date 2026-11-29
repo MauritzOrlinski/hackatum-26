@@ -4,9 +4,9 @@
 
 import * as maplibregl from "maplibre-gl";
 
-import { DETAIL_FULL_ZOOM, DETAIL_ZOOM } from "./zoom";
+import { FINANCIAL_COLOR } from "./palette";
+import { DETAIL_FULL_ZOOM, DETAIL_LOAD_ZOOM, DETAIL_ZOOM, EMPTY } from "./zoom";
 
-export const FINANCIAL_COLOR = "#ffd23f";
 const LAYER = "financial-point";
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -22,7 +22,17 @@ const CATEGORY_LABEL: Record<string, string> = {
 
 /** Add the source and layer. Call inside map "load". */
 export function addFinancialLayer(map: maplibregl.Map) {
-  map.addSource(LAYER, { type: "geojson", data: "/api/financial-points" });
+  // fetched once, the first time the map is zoomed in far enough to show them
+  map.addSource(LAYER, { type: "geojson", data: EMPTY });
+  const load = () => {
+    const source = map.getSource(LAYER);
+    if (map.getZoom() < DETAIL_LOAD_ZOOM) return;
+    if (source instanceof maplibregl.GeoJSONSource)
+      source.setData("/api/financial-points");
+    map.off("moveend", load);
+  };
+  map.on("moveend", load);
+  load();
   const fadeIn: maplibregl.ExpressionSpecification = [
     "interpolate", ["linear"], ["zoom"], DETAIL_ZOOM, 0, DETAIL_FULL_ZOOM, 1,
   ]; // prettier-ignore

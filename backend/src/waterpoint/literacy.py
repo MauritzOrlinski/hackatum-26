@@ -50,7 +50,7 @@ def map_geojson(con) -> str:
     """
     features = []
     for country, geometry in con.execute(
-        "SELECT country, ST_AsGeoJSON(geom) FROM region WHERE level = 1"
+        "SELECT country, ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, 0.02)) FROM region WHERE level = 1"
     ).fetchall():
         data = context(country)
         features.append(

@@ -3,41 +3,61 @@ import { useState } from "react";
 import { Switch } from "~/components/ui/Field";
 import { ChevronDownIcon } from "~/components/ui/icons";
 
-import { FINANCIAL_COLOR } from "./financialLayer";
-import { type HeatLayer, type OutcomeMode, heatColor, isNationalMode } from "./heatLayers";
-import { WATER_STATUS } from "./waterPointLayer";
+import {
+  FINANCIAL_COLOR,
+  type HeatLayer,
+  NATIONAL_MODES,
+  NATIONAL_RAMP,
+  type OutcomeMode,
+  WATER_STATUS,
+  heatColor,
+  isNationalMode,
+} from "./palette";
 
-/** The orange layer in its two modes: tab label, title, and the ends of its scale. */
+/**
+ * The orange layer in each of its modes: tab label, title, the ends of its scale and,
+ * for the national indicators, one line on what the number is.
+ */
 const OUTCOME: Record<
   OutcomeMode,
-  { tab: string; title: string; ends: [string, string] }
+  { tab: string; title: string; ends: [string, string]; note?: string }
 > = {
   change: {
     tab: "Change",
     title: "Improvement since 2016–20",
     ends: ["median", "most improved"],
   },
-  literacy: {
-    tab: "Literacy",
-    title: "National adult literacy",
-    ends: ["0%", "100%"],
-  },
-  under_five_mortality: {
-    tab: "Child mortality", title: "National under-five mortality", ends: ["150+ / 1,000", "0 / 1,000"],
-  },
-  clean_cooking: {
-    tab: "Clean cooking", title: "National clean cooking access", ends: ["0%", "100%"],
-  },
-  basic_sanitation: {
-    tab: "Sanitation", title: "National basic sanitation", ends: ["0%", "100%"],
-  },
   wellbeing: {
-    tab: "Wellbeing",
-    title: "Wellbeing & opportunity",
+    tab: "Economic wellbeing",
+    title: "Economic wellbeing today",
     ends: ["median", "best off"],
   },
+  literacy: {
+    tab: "Literacy",
+    title: "Adult literacy, by country",
+    ends: ["0%", "100%"],
+    note: "Adults who can read and write.",
+  },
+  under_five_mortality: {
+    tab: "Child mortality",
+    title: "Under-five mortality, by country",
+    ends: ["150+ per 1,000", "0"],
+    note: "Deaths before age five per 1,000 births.",
+  },
+  clean_cooking: {
+    tab: "Clean cooking",
+    title: "Clean cooking access, by country",
+    ends: ["0%", "100%"],
+    note: "People with clean cooking fuels.",
+  },
+  basic_sanitation: {
+    tab: "Sanitation",
+    title: "Basic sanitation, by country",
+    ends: ["0%", "100%"],
+    note: "People with a toilet not shared with other households.",
+  },
 };
-const MODES: OutcomeMode[] = ["change", "wellbeing", "literacy", "under_five_mortality", "clean_cooking", "basic_sanitation"];
+const MODES: OutcomeMode[] = ["change", "wellbeing", ...NATIONAL_MODES];
 
 interface Props {
   showActivity: boolean;
@@ -99,9 +119,9 @@ export function MapLegend({
           <div>
             <HeatLayerRow
               layer="outcome"
-              literacy={isNationalMode(outcomeMode)}
               title={OUTCOME[outcomeMode].title}
               ends={OUTCOME[outcomeMode].ends}
+              national={isNationalMode(outcomeMode)}
               checked={showOutcome}
               onChange={onShowOutcome}
             />
@@ -109,18 +129,15 @@ export function MapLegend({
               <div
                 role="group"
                 aria-label="What the orange layer shows"
-                className="mt-2 grid grid-cols-2 gap-1 rounded-lg border border-line p-0.5"
+                className="mt-2 grid grid-cols-2 gap-0.5 rounded-lg border border-line p-0.5"
               >
                 {MODES.map((mode) => (
                   <button
                     key={mode}
                     type="button"
                     aria-pressed={outcomeMode === mode}
-                    onClick={() => {
-                      onOutcomeMode(mode);
-                      if (isNationalMode(mode)) onShowActivity(false);
-                    }}
-                    className={`flex-1 rounded-md py-1 font-medium transition-colors ${
+                    onClick={() => onOutcomeMode(mode)}
+                    className={`rounded-md px-1 py-1 font-medium transition-colors ${
                       outcomeMode === mode
                         ? "bg-ink text-surface"
                         : "text-muted hover:text-ink"
@@ -131,33 +148,13 @@ export function MapLegend({
                 ))}
               </div>
             )}
+            {showOutcome && OUTCOME[outcomeMode].note && (
+              <p className="mt-2 text-subtle">
+                {OUTCOME[outcomeMode].note} One value per country, latest within
+                ten years; grey means none.
+              </p>
+            )}
           </div>
-
-          {showOutcome && outcomeMode === "literacy" && (
-            <p className="text-subtle">
-              Adults aged 15+ who can read and write. Latest national observation
-              within ten years; years differ by country. Grey means missing or stale
-              data. Click a district for its year and history.
-            </p>
-          )}
-          {showOutcome && (outcomeMode === "under_five_mortality" || outcomeMode === "clean_cooking" || outcomeMode === "basic_sanitation") && (
-            <p className="text-subtle">
-              {outcomeMode === "under_five_mortality"
-                ? "Deaths before age five per 1,000 live births. Lower is better; values above 150 share the lightest colour."
-                : outcomeMode === "basic_sanitation"
-                  ? "Population using improved sanitation facilities not shared with other households. Higher is better."
-                  : "Population with access to clean cooking fuels and technologies. Higher is better."}
-              {" "}National estimates within ten years; grey means missing or stale data.
-              Click a district for the year and history.
-            </p>
-          )}
-          {showOutcome && outcomeMode === "wellbeing" && (
-            <p className="text-subtle">
-              Night lights, healthcare access, and relative wealth. Literacy, child mortality,
-              clean cooking, and sanitation are shown separately and do not affect this score.
-              Relative ranking, not an absolute score.
-            </p>
-          )}
 
           {zoomedIn && (
             <div className="space-y-2.5 border-t border-line pt-3.5">
@@ -215,15 +212,16 @@ export function MapLegend({
 
 /** Switch for one heat map, with its colour scale underneath. */
 function HeatLayerRow({
-  literacy = false,
   layer,
   title,
   ends,
+  national = false,
   checked,
   onChange,
 }: {
-  literacy?: boolean;
   layer: HeatLayer;
+  /** A national indicator: its own three-colour scale, not the heat colour. */
+  national?: boolean;
   title: string;
   /** Labels under the left and right end of the scale. */
   ends: [string, string];
@@ -240,8 +238,8 @@ function HeatLayerRow({
           <div
             className="mt-2 h-1.5 rounded-full"
             style={{
-              background: literacy
-                ? "linear-gradient(to right, #fff0cc, #ffad4a, #b94300)"
+              background: national
+                ? `linear-gradient(to right, ${NATIONAL_RAMP.join(", ")})`
                 : `linear-gradient(to right, ${heatColor(layer, 0.1)}, ${heatColor(layer, 1)})`,
             }}
           />
