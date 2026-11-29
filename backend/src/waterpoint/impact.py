@@ -276,14 +276,19 @@ def _projects(con, org_id: str) -> list[dict]:
            SELECT i.source, i.source_id, any_value(i.title), list(DISTINCT i.sector ORDER BY i.sector),
                   list(DISTINCT i.country ORDER BY i.country), min(i.start_date), max(i.end_date),
                   sum(i.budget_usd), count(DISTINCT i.region_id), m.roles,
-                  min(i.id) FILTER (WHERE i.id IN (SELECT parent_point_id FROM aoi))
+                  min(i.id) FILTER (WHERE i.id IN (SELECT parent_point_id FROM aoi)),
+                  any_value(json_extract_string(i.meta, '$.source_url')),
+                  any_value(json_extract_string(i.meta, '$.location_note')),
+                  any_value(json_extract_string(i.meta, '$.date_note')),
+                  any_value(json_extract_string(i.meta, '$.evidence_kind'))
            FROM intervention i JOIN mine m ON m.source = i.source AND m.source_id = i.source_id
            GROUP BY i.source, i.source_id, m.roles
            ORDER BY sum(i.budget_usd) DESC NULLS LAST, min(i.start_date) DESC NULLS LAST""",
         [org_id, org_id],
     ).fetchall()
     keys = ("source", "source_id", "title", "sectors", "countries", "start_date", "end_date",
-            "budget_usd", "districts", "roles", "measured_site_id")  # fmt: skip
+            "budget_usd", "districts", "roles", "measured_site_id",
+            "source_url", "location_note", "date_note", "evidence_kind")  # fmt: skip
     return [dict(zip(keys, r, strict=True)) for r in rows]
 
 

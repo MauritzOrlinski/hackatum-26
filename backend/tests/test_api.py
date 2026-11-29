@@ -164,3 +164,8 @@ def test_region_at_returns_indicators_and_shared_organisations(client):
         "budget",
     )
     assert client.get("/regions/at", params={"lon": 0, "lat": 0}).status_code == 404
+
+
+@pytest.mark.parametrize("mode", ["literacy", "under_five_mortality", "clean_cooking", "basic_sanitation"])
+def test_national_indicators_are_part_of_the_scores_not_map_modes(client, mode):
+    assert client.get(f"/heatmap/outcome?mode={mode}").status_code == 422

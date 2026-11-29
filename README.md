@@ -286,14 +286,56 @@ Night lights are scored in three steps (`remove_background`, `light_change`):
    unrelated to the starting brightness across Africa.
 3. A district without detectable light in both periods counts as unchanged.
 
-The legend has a switch for the orange layer: **Change** (the improvement above) or **Economic
-wellbeing** (`GET /heatmap/outcome?mode=wellbeing`), how well off a district is today. It is the
+The legend has a switch for the orange layer: **Change** (the improvement above) or **Economic wellbeing** (`GET /heatmap/outcome?mode=wellbeing`), how well off a district is today. It is the
 mean of up to three ranks: night-light brightness in 2021–25 and walking time to health care,
 each ranked among all African districts, and the Relative Wealth Index, ranked within the
 country because it is only relative within a country. A district is scored on the parts it has.
 The three are not independent (the wealth index is modelled from satellite imagery) and not on
 one scale, so read it as a rough picture of where activity sits, not as a measurement. The
 sector filter does not apply to this mode.
+
+The four national indicators (adult literacy, under-five mortality, clean cooking access,
+basic sanitation) count in both scores (`heatmap.national_ranks`, `heatmap.combine`):
+
+- **Economic wellbeing** uses the latest observation of each, if at most ten years old.
+- **Change** uses the mean of the observations in 2021–25 minus the mean of those in
+  2016–20; one observation in each period is enough.
+- Countries are ranked against each other, with lower mortality as better, and every district
+  takes its country's rank.
+- Each national indicator has a quarter of the weight of a local measurement
+  (`NATIONAL_WEIGHT`), so the four together weigh as much as one. With full weight, four
+  numbers that are the same in every district would turn the map into a map of countries.
+- A district needs at least one local measurement to be scored: national figures adjust a
+  score, they never make one.
+
+They have no map mode of their own. The district panel shows each with its value, year,
+source and history; observations older than ten years stay in the history but are left out of
+the scores.
+
+Mortality is deaths before age five per 1,000 live births (lower is better); cooking is
+population with access to clean cooking fuels and technologies, in percent (higher is better).
+District cards show the latest value, year, source, published history and change
+in the appropriate units. These histories do not establish NGO impact. Annual modelled estimates are not annual surveys.
+
+Bundled World Bank series `SH.DYN.MORT` (UN IGME) and `EG.CFT.ACCS.ZS`
+(Tracking SDG 7) both cover all 54 countries annually from 2000–2024; mortality
+also includes earlier history where available. Refresh with
+`backend/.venv/bin/python scripts/refresh-national.py` from the repository root,
+then restart the API to clear caches. No database migration or runtime download
+is needed. Sources: https://data.worldbank.org/indicator/SH.DYN.MORT and
+https://data.worldbank.org/indicator/EG.CFT.ACCS.ZS. The World Bank labels both
+CC BY 4.0; the clean-cooking source metadata additionally references CC BY-NC 3.0 IGO.
+
+The bundled World Bank / UNESCO UIS snapshot (`SE.ADT.LITR.ZS`, adults 15+, both sexes)
+was updated 2026-11-11: 53 countries have observations and 49 have at least two.
+District details show the national value and year, inclusion status, all actual observations,
+and first-to-last percentage-point change. Gaps are not interpolated. National data cannot establish district literacy
+or attribute changes to NGOs. Data license: CC BY 4.0; source:
+https://data.worldbank.org/indicator/SE.ADT.LITR.ZS.
+
+Refresh from the repository root with
+`backend/.venv/bin/python scripts/refresh-literacy.py`, then restart the API to clear caches.
+The packaged JSON requires no database migration or network access at runtime.
 
 Where both are strong, the blue is drawn over the orange. The improvement layer is a relative index of
 three different measurements, not an effect estimate, and it is only as fine as a district.
@@ -454,3 +496,52 @@ New indicators are just new `indicator` values.
 - **Small sites and night lights.** A 1 km disc covers roughly 15 VIIRS
   pixels, and rural radiance is close to the sensor's noise floor, so single
   months are noisy.
+
+### Basic sanitation
+
+The district card shows the national percentage of
+people using at least basic sanitation: improved facilities not shared with other
+households (World Bank `SH.STA.BASS.ZS`, WHO/UNICEF JMP, CC BY 4.0).
+Higher is better. The card includes the observation year, source and published history without filling gaps.
+Coverage spans 54 countries, with 49 reporting a 2024 estimate; years differ by country.
+Refresh only this snapshot with
+`backend/.venv/bin/python scripts/refresh-national.py --indicator basic_sanitation`,
+then restart the API. Source: https://data.worldbank.org/indicator/SH.STA.BASS.ZS.
+
+## Additional NGO coverage
+
+Load the bundled TerraMatch and OCHA Mali snapshots (offline, repeatable):
+
+```sh
+cd backend
+uv run python -m waterpoint.pipeline.coverage
+```
+
+The snapshot adds 198 nonprofit restoration project listings from TerraMatch
+(25 countries) and 1,863 NGO-sector-district presence records from OCHA Mali.
+The latter collapses repeated commune records and excludes government, UN and
+Red Cross movement records. Presence is not a project count. Snapshot provenance
+and source links appear in organisation project lists; `GET /coverage/sources`
+reports imported coverage and the sources not yet imported.
+
+TerraMatch's available coordinates are approximate project locations and feed the
+activity heatmap, not analysed site AOIs. Country-only records remain in the
+organisation directory. No project dates, budgets, district assignments or outcome
+estimates are inferred. Mali's reporting coverage ends June 2026; district names
+and P-codes are retained, but mapping awaits a validated administrative-boundary
+crosswalk. Publisher-reported restoration totals remain metadata, not ML labels.
+Exact normalized full organisation names are reused only when unambiguous.
+Source IDs deduplicate repeated imports; cross-source project identity is not
+resolved automatically.
+
+Refresh TerraMatch with `uv run python -m waterpoint.pipeline.coverage --refresh-terramatch`.
+To re-normalize the **same Mali Q2 2026 resource**, use
+`--mali-xlsx ../data/cache/coverage/mali-3w.xlsx`. A new reporting period requires
+updating the source period in the parser. Sources:
+[TerraMatch public listing](https://api.terramatch.org/dashboard/v3/dashboardProjects),
+[OCHA Mali](https://data.humdata.org/dataset/mali-operational-presence)
+(CC BY-IGO 3.0). TerraMatch reuse terms have not been established as an open-data licence.
+
+The Water Project is not imported (direct downloads returned HTTP 403), GlobalGiving
+requires an API key, and no current bulk charity: water feed was verified. These
+sources are explicitly marked as unavailable in the coverage endpoint.

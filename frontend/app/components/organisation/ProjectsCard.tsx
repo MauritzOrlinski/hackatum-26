@@ -87,6 +87,12 @@ function ProjectRow({ project: p }: { project: Project }) {
     <tr className="transition-colors hover:bg-canvas/60">
       <Td className="max-w-sm">
         <span className="font-medium">{p.title ?? p.source_id}</span>
+        {p.source_url && /^https:\/\//.test(p.source_url) && (
+          <a href={p.source_url} target="_blank" rel="noopener noreferrer"
+            className="ml-2 text-xs text-accent hover:underline">{p.source}</a>
+        )}
+        {p.location_note && <p className="mt-1 text-xs text-subtle">{p.location_note}</p>}
+        {p.date_note && <p className="mt-1 text-xs text-subtle">{p.date_note}</p>}
         {p.measured_site_id && (
           <Link
             to={sitePath(p.measured_site_id)}

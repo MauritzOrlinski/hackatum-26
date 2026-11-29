@@ -15,10 +15,11 @@ not say one caused the other.
 """
 
 import json
+from datetime import date
 from math import log1p
 from statistics import mean
 
-from waterpoint import impact
+from waterpoint import impact, literacy, national
 
 SECTORS = ("water", "forest", "energy")  # sectors with a measured outcome
 ACTIVITY_SECTORS = (*SECTORS, "other")  # the activity layer also knows everything else
@@ -66,14 +67,86 @@ def window_change(series: dict[int, float], relative: bool) -> float | None:
     return 100 * (mean(recent) / mean(earlier) - 1) if mean(earlier) > 0 else None
 
 
-def outcome_index(outcomes: dict[str, dict[str, float]]) -> dict[str, float]:
-    """District -> mean rank among all districts over the sectors measured there (1 = most improved)."""
-    by_district: dict[str, list[float]] = {}
-    for sector, values in outcomes.items():
-        sign = 1 if OUTCOMES[sector][1] else -1
-        for r, rank in ranks({r: sign * v for r, v in values.items()}).items():
-            by_district.setdefault(r, []).append(rank)
-    return {r: mean(rs) for r, rs in by_district.items()}
+# National indicators (adult literacy, under-five mortality, clean cooking, basic sanitation)
+# exist once per country. In a score each of them counts a quarter of a local measurement,
+# so that the four together weigh as much as one: with full weight, four numbers that are
+# the same in every district of a country would turn the map into a map of countries.
+NATIONAL_WEIGHT = 0.25
+NATIONAL_LOWER_IS_BETTER = {"under_five_mortality"}
+
+
+def _national_series() -> dict[str, dict[str, list[dict]]]:
+    """indicator -> country -> observations [{year, value}], oldest first."""
+    out = {"literacy": literacy.snapshot()["countries"]}
+    for indicator in national.INDICATORS:
+        out[indicator] = national.snapshot(indicator)["countries"]
+    return out
+
+
+def national_level(series: list[dict], year: int) -> float | None:
+    """The latest observation, if it is at most ten years old."""
+    past = [p for p in series if p["year"] <= year]
+    return past[-1]["value"] if past and year - past[-1]["year"] <= national.MAX_AGE else None
+
+
+def national_change(series: list[dict]) -> float | None:
+    """Mean of the observations in the recent window minus the mean of those in the earlier
+    one. One observation in each is enough: literacy is surveyed every few years only."""
+    recent = [p["value"] for p in series if p["year"] in RECENT]
+    earlier = [p["value"] for p in series if p["year"] in EARLIER]
+    return mean(recent) - mean(earlier) if recent and earlier else None
+
+
+def national_ranks(countries: dict[str, str], kind: str, year: int | None = None) -> list[dict[str, float]]:
+    """One dict per national indicator: district -> rank of its country among the countries
+    (1 = best), for the level today (`kind` "level") or the change between the windows
+    ("change"). Countries are ranked once, so a country with many districts counts once."""
+    year = date.today().year if year is None else year
+    out = []
+    for indicator, by_country in _national_series().items():
+        sign = -1 if indicator in NATIONAL_LOWER_IS_BETTER else 1
+        values = {}
+        for country, series in by_country.items():
+            value = national_level(series, year) if kind == "level" else national_change(series)
+            if value is not None:
+                values[country] = sign * value
+        ranked = ranks(values)
+        out.append({r: ranked[c] for r, c in countries.items() if c in ranked})
+    return out
+
+
+def combine(local: list[dict[str, float]], country_wide: list[dict[str, float]]) -> dict[str, float]:
+    """District -> weighted mean of its ranks: local measurements with weight 1, national
+    indicators with NATIONAL_WEIGHT. A district needs at least one local measurement:
+    national figures adjust a district's score, they never make one."""
+    out = {}
+    for r in set().union(*local) if local else set():
+        parts = [(1.0, p[r]) for p in local if r in p]
+        parts += [(NATIONAL_WEIGHT, p[r]) for p in country_wide if r in p]
+        out[r] = sum(w * v for w, v in parts) / sum(w for w, _ in parts)
+    return out
+
+
+def _countries(con) -> dict[str, str]:
+    return impact._cached(
+        "region-countries", lambda: dict(con.execute("SELECT id, country FROM region").fetchall())
+    )
+
+
+def sector_ranks(outcomes: dict[str, dict[str, float]]) -> list[dict[str, float]]:
+    """One dict per sector: district -> rank of its change among all districts (1 = most improved)."""
+    return [
+        ranks({r: (1 if OUTCOMES[sector][1] else -1) * v for r, v in values.items()})
+        for sector, values in outcomes.items()
+    ]
+
+
+def outcome_index(
+    outcomes: dict[str, dict[str, float]], country_wide: list[dict[str, float]] | None = None
+) -> dict[str, float]:
+    """District -> how much it improved, 0 to 1: the mean rank over the sectors measured there,
+    adjusted by the change in the national indicators of its country (`country_wide`)."""
+    return combine(sector_ranks(outcomes), country_wide or [])
 
 
 def activity_weight(counts: dict[str, int], scale: float) -> float:
@@ -169,19 +242,22 @@ def health_access(con) -> dict[str, float]:
 
 
 def economic_wellbeing(con) -> dict[str, float]:
-    """District -> how well off it is today, 0 to 1: the rank of the mean of up to three ranks.
+    """District -> how well off it is today, 0 to 1: the rank of a weighted mean of ranks.
 
+    Local measurements, weight 1 each:
     - night lights today, ranked among all districts (economic_state)
     - walking time to health care, ranked among all districts (health_access)
     - Relative Wealth Index, ranked within the country (relative_wealth)
+    National indicators, weight NATIONAL_WEIGHT each, the country's rank among countries:
+    - adult literacy, under-five mortality, clean cooking access, basic sanitation
 
-    A district is scored on the parts it has. The three are not independent: the wealth
-    index is itself modelled from satellite imagery. And they are not on one scale: the
-    wealth rank compares a district with its own country, the other two with all of Africa.
+    A district is scored on the parts it has. The parts are not independent (the wealth index
+    is itself modelled from satellite imagery) and not on one scale: the wealth rank compares
+    a district with its own country, the national ones compare countries, the other two
+    compare all districts of Africa.
     """
-    parts = (economic_state(con), health_access(con), relative_wealth(con))
-    districts = set().union(*parts)
-    combined = {r: mean(part[r] for part in parts if r in part) for r in districts}
+    local = [economic_state(con), health_access(con), relative_wealth(con)]
+    combined = combine(local, national_ranks(_countries(con), "level"))
     # Averages of ranks bunch up in the middle; ranking them again spreads the districts
     # evenly from 0 to 1, so that the map's "median" is the median district.
     return ranks(combined)
@@ -300,9 +376,11 @@ def _unit_condition(con) -> str:
 def outcome_geojson(con, sectors=None, mode: str = "change") -> str:
     """Grid points on land, weighted by one of two things (`mode`):
 
-    change     how much the chosen sectors improved from 2016-20 to 2021-25 (outcome_index)
+    change     how much the chosen sectors improved from 2016-20 to 2021-25, adjusted by the
+               change in the national indicators (outcome_index)
     wellbeing  how well off the district is today: night lights, walking time to health
-               care and wealth combined (economic_wellbeing); sectors play no part
+               care, wealth and the national indicators combined (economic_wellbeing);
+               sectors play no part
 
     Only points inside a district with a value are returned, each with the value as `w`.
     """
@@ -313,7 +391,9 @@ def outcome_geojson(con, sectors=None, mode: str = "change") -> str:
             index = economic_wellbeing(con)
         else:
             outcomes = _district_outcomes(con)
-            index = outcome_index({s: outcomes[s] for s in sectors})
+            index = outcome_index(
+                {s: outcomes[s] for s in sectors}, national_ranks(_countries(con), "change")
+            )
         west, south, east, north = AFRICA_BBOX
         cell = OUTCOME_CELL_DEG
         # every grid point inside a province or district, with its district if it has one

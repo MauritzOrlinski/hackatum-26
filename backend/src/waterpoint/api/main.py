@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from waterpoint import config, heatmap, impact, market
+from waterpoint import config, heatmap, impact, literacy, market, national
 from waterpoint.db import core as db
 from waterpoint.pipeline.run import INDICATORS
 from waterpoint.pipeline.wpdx import ORG_TYPE_SQL
@@ -263,6 +263,8 @@ def region_at(lon: float, lat: float) -> dict:
     return {
         "region": {"id": region_id, "country": region[1], "name": region[2]},
         "indicators": indicators,
+        "literacy": literacy.context(region[1]),
+        **{key: national.context(key, region[1]) for key in national.INDICATORS},
         "organisations": organisations,
         "located_interventions": dict(sites),
     }
@@ -284,7 +286,7 @@ def heatmap_layer(
     `org` may be repeated and limits the activity to those organisations; the
     outcome is measured per district and cannot be limited to an organisation.
     `mode` chooses what the outcome shows: `change` (improvement over time) or `wellbeing`
-    (night lights, walking time to health care and wealth today, combined).
+    (how well off a district is today). Both include the national indicators.
     """
     if layer not in ("activity", "outcome"):
         raise HTTPException(404, "layer is 'activity' or 'outcome'")
@@ -429,6 +431,15 @@ app.include_router(router, prefix="/api")
 # Production: serve the built frontend (frontend/build/client) from the same
 # process. Mounted last so API routes win. Paths that are not files (/ngos, say)
 # get index.html, because the frontend does its own routing.
+@app.get("/coverage/sources")
+def coverage_sources():
+    """Imported NGO coverage and sources still awaiting usable data."""
+    from waterpoint.pipeline.coverage import source_status
+
+    with db.connect(read_only=True) as con:
+        return source_status(con)
+
+
 class Frontend(StaticFiles):
     async def get_response(self, path, scope):
         try:
