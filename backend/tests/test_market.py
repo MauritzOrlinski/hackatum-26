@@ -72,6 +72,8 @@ def client(tmp_path, monkeypatch):
     from waterpoint.api.main import app
 
     with TestClient(app) as c:
+        # quoting needs an account; the client keeps its session cookie
+        assert c.post("/account/register", json={"name": "tester", "password": "long enough"}).status_code == 200
         yield c
 
 

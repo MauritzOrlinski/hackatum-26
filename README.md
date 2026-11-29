@@ -399,6 +399,25 @@ go with it. We hold no accounts, so the figures are whatever the user types, and
 a scenario rate under assumed conditions, not a validated probability of default. It does not
 change the market rate.
 
+### Accounts, portfolio and trackers
+
+Quoting needs an account (`/account`, code in `backend/src/waterpoint/accounts.py`): a name
+and a password, no e-mail, so a forgotten password cannot be reset. Passwords are stored as
+salted scrypt hashes, a session as the hash of a random token kept in an http-only cookie
+for 30 days.
+
+- **Portfolio**: the NGOs the account has quoted. Only an account's latest quote per NGO
+  counts in the market rate, so quoting again corrects a quote instead of adding weight.
+  "Remove" withdraws the quote.
+- **Trackers**: NGOs the account follows without quoting, with the change of the market
+  rate since it started.
+- **Impact score**: per cent of the impact estimates of the portfolio's NGOs in which the
+  data found evidence (`impact.py`). NGOs without an estimate count neither for nor
+  against. Only about 1 in 100 NGOs has such an estimate today, so most portfolios show "–".
+
+Accounts and quotes live in `data/app.duckdb`: replacing that file on the server replaces
+them too. There is no limit on sign-in attempts.
+
 ## Deploy (Render, free plan)
 
 One Docker container serves both the website (`/`) and the API (`/api/*`). The

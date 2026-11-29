@@ -245,6 +245,32 @@ CREATE TABLE IF NOT EXISTS quote (
     rate_pct        DOUBLE NOT NULL,
     created_at      TIMESTAMP NOT NULL
 );
+-- Quotes made before there were accounts have no account.
+ALTER TABLE quote ADD COLUMN IF NOT EXISTS account_id TEXT;
+
+-- People who quote (see accounts.py). The password is stored as a salted scrypt hash, a
+-- session as the hash of the token in the visitor's cookie.
+CREATE TABLE IF NOT EXISTS account (
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,          -- as typed; unique without regard to case
+    password_hash TEXT NOT NULL,
+    created_at    TIMESTAMP NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS session (
+    token_hash TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL
+);
+
+-- NGOs an account follows without having quoted, with the market rate on the day it started.
+CREATE TABLE IF NOT EXISTS tracker (
+    account_id      TEXT NOT NULL,
+    organisation_id TEXT NOT NULL,
+    rate_pct        DOUBLE NOT NULL,
+    created_at      TIMESTAMP NOT NULL,
+    PRIMARY KEY (account_id, organisation_id)
+);
 
 CREATE TABLE IF NOT EXISTS pipeline_run (
     id          TEXT PRIMARY KEY,

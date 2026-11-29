@@ -12,11 +12,13 @@ import { Card, CardHeader } from "~/components/ui/Card";
 import { ChevronDownIcon, ArrowLeftIcon } from "~/components/ui/icons";
 import { Notice, Skeleton } from "~/components/ui/Notice";
 import { Stat } from "~/components/ui/Stat";
+import { useAccount } from "~/lib/account";
 import {
   type Estimate,
   type MarketBook,
   fetchBook,
   fetchOrganisation,
+  setTracked,
 } from "~/lib/api";
 import { formatRate } from "~/lib/format";
 import { MARKET_PATH } from "~/lib/paths";
@@ -90,6 +92,7 @@ function NgoView({
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">{name}</h1>
         {book && <RatingBadge rating={book.rating} />}
+        {book && <TrackButton ngoId={book.id} />}
       </header>
 
       {book ? (
@@ -128,6 +131,22 @@ function NgoView({
         </div>
       )}
     </div>
+  );
+}
+
+/** Follow or stop following the NGO; only shown to a signed-in account. */
+function TrackButton({ ngoId }: { ngoId: string }) {
+  const { account, setAccount } = useAccount();
+  if (!account) return null;
+  const tracked = account.trackers.some((t) => t.id === ngoId);
+  return (
+    <button
+      type="button"
+      onClick={() => setTracked(ngoId, !tracked).then(setAccount)}
+      className="ml-auto h-9 rounded-lg border border-line bg-surface px-3 text-sm font-medium shadow-card hover:bg-canvas"
+    >
+      {tracked ? "Tracking" : "Track"}
+    </button>
   );
 }
 

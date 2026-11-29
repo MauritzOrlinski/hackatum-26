@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from waterpoint import config, heatmap, impact, literacy, market, national
+from waterpoint import accounts, config, heatmap, impact, literacy, market, national
 from waterpoint.db import core as db
 from waterpoint.pipeline.run import INDICATORS
 from waterpoint.pipeline.wpdx import ORG_TYPE_SQL
@@ -339,12 +339,14 @@ def market_book(org_id: str) -> dict:
 
 
 @router.post("/market/{org_id:path}/quotes")
-def market_quote(org_id: str, rate_pct: float = Body(..., embed=True)) -> dict:
-    """Quote the yearly rate, in per cent, at which you would lend to this NGO. Returns the
-    book with the new market rate."""
+def market_quote(org_id: str, request: Request, rate_pct: float = Body(..., embed=True)) -> dict:
+    """Quote the yearly rate, in per cent, at which you would lend to this NGO: it joins your
+    portfolio, and a new quote replaces your last one. Needs an account. Returns the book with
+    the new market rate."""
     with db.connect() as con:
+        account = _signed_in(con, request)
         try:
-            market.add_quote(con, org_id, rate_pct)
+            market.add_quote(con, org_id, rate_pct, account["id"])
         except KeyError:
             raise HTTPException(404, f"no rated NGO {org_id!r}") from None
         except ValueError as e:
@@ -371,6 +373,104 @@ def market_repayment(
     if result is None:
         raise HTTPException(404, f"no rated NGO {org_id!r}")
     return result
+
+
+# --- accounts -------------------------------------------------------------------
+
+SESSION_COOKIE = "ngeo_session"
+
+
+def _signed_in(con, request: Request) -> dict:
+    """The account of the request's session cookie; 401 without one."""
+    account = accounts.account_of(con, request.cookies.get(SESSION_COOKIE))
+    if account is None:
+        raise HTTPException(401, "sign in first")
+    return account
+
+
+def _start_session(con, request: Request, response: Response, account_id: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        accounts.start_session(con, account_id),
+        max_age=accounts.SESSION_DAYS * 86400,
+        httponly=True,
+        samesite="lax",
+        # behind the proxy of the live site the request itself arrives over plain http
+        secure=request.headers.get("x-forwarded-proto", request.url.scheme) == "https",
+    )
+
+
+@router.get("/account")
+def account_overview(request: Request) -> dict:
+    """The signed-in account with its portfolio, trackers and impact score (see
+    waterpoint/accounts.py); {"account": null} when nobody is signed in."""
+    with db.connect(read_only=True) as con:
+        account = accounts.account_of(con, request.cookies.get(SESSION_COOKIE))
+        return accounts.overview(con, account) if account else {"account": None}
+
+
+@router.post("/account/register")
+def account_register(
+    request: Request, response: Response, name: str = Body(...), password: str = Body(...)
+) -> dict:
+    with db.connect() as con:
+        try:
+            account = accounts.register(con, name.strip(), password)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        _start_session(con, request, response, account["id"])
+        return accounts.overview(con, account)
+
+
+@router.post("/account/login")
+def account_login(
+    request: Request, response: Response, name: str = Body(...), password: str = Body(...)
+) -> dict:
+    with db.connect() as con:
+        account = accounts.check_login(con, name.strip(), password)
+        if account is None:
+            raise HTTPException(401, "Name or password is wrong.")
+        _start_session(con, request, response, account["id"])
+        return accounts.overview(con, account)
+
+
+@router.post("/account/logout")
+def account_logout(request: Request, response: Response) -> dict:
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        with db.connect() as con:
+            accounts.end_session(con, token)
+    response.delete_cookie(SESSION_COOKIE)
+    return {"account": None}
+
+
+@router.put("/account/trackers/{org_id:path}")
+def account_track(org_id: str, request: Request) -> dict:
+    """Follow an NGO. Returns the account as it is afterwards, like the two below."""
+    with db.connect() as con:
+        account = _signed_in(con, request)
+        try:
+            accounts.track(con, account["id"], org_id)
+        except KeyError:
+            raise HTTPException(404, f"no rated NGO {org_id!r}") from None
+        return accounts.overview(con, account)
+
+
+@router.delete("/account/trackers/{org_id:path}")
+def account_untrack(org_id: str, request: Request) -> dict:
+    with db.connect() as con:
+        account = _signed_in(con, request)
+        accounts.untrack(con, account["id"], org_id)
+        return accounts.overview(con, account)
+
+
+@router.delete("/account/portfolio/{org_id:path}")
+def account_withdraw(org_id: str, request: Request) -> dict:
+    """Take an NGO out of the portfolio by withdrawing your quote for it."""
+    with db.connect() as con:
+        account = _signed_in(con, request)
+        accounts.withdraw(con, account["id"], org_id)
+        return accounts.overview(con, account)
 
 
 @router.get("/top-ngos")

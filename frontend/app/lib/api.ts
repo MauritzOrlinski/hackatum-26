@@ -354,19 +354,94 @@ export const fetchMarket = (q: string, limit: number) =>
 export const fetchBook = (id: string) =>
   get<MarketBook>(`/market/${encodeURIComponent(id)}/book`);
 
-/** Quote the yearly rate at which you would lend; returns the updated book. */
-export async function postQuote(
-  id: string,
-  ratePct: number,
-): Promise<MarketBook> {
-  const res = await fetch(`/api/market/${encodeURIComponent(id)}/quotes`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ rate_pct: ratePct }),
+/**
+ * Send a change to the backend and return its JSON answer. The session cookie travels
+ * along by itself. Fails with the backend's own message where it gives one.
+ */
+async function send<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers:
+      body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`The quote was not accepted (${res.status}).`);
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => null))?.detail;
+    throw new Error(
+      typeof detail === "string" ? detail : `Failed (${res.status}).`,
+    );
+  }
   return res.json();
 }
+
+/** Quote the yearly rate at which you would lend; needs an account. Returns the updated book. */
+export const postQuote = (id: string, ratePct: number) =>
+  send<MarketBook>("POST", `/market/${encodeURIComponent(id)}/quotes`, {
+    rate_pct: ratePct,
+  });
+
+/** In how many of an NGO's impact estimates the data found evidence. */
+export interface ImpactCount {
+  estimates: number;
+  found: number;
+}
+
+/** An NGO in the portfolio: quoted by the account. */
+export interface Holding extends MarketRow {
+  my_rate_pct: number;
+  since: string;
+  impact: ImpactCount;
+}
+
+/** An NGO the account follows, with the market rate on the day it started. */
+export interface Tracker extends MarketRow {
+  rate_at_start_pct: number;
+  since: string;
+  impact: ImpactCount;
+}
+
+/** The signed-in account and everything computed from its choices. */
+export interface Account {
+  account: { name: string };
+  portfolio: Holding[];
+  trackers: Tracker[];
+  impact: ImpactCount & {
+    /** Per cent of the portfolio's impact estimates with evidence found; null if none. */
+    score: number | null;
+    measured_ngos: number;
+    ngos: number;
+  };
+  mean_my_rate_pct: number | null;
+  mean_market_rate_pct: number | null;
+}
+
+/** Null when nobody is signed in. */
+export const fetchAccount = () =>
+  get<Account | { account: null }>("/account").then((a) =>
+    a.account ? (a as Account) : null,
+  );
+
+export const signIn = (
+  mode: "login" | "register",
+  name: string,
+  password: string,
+) => send<Account>("POST", `/account/${mode}`, { name, password });
+
+export const signOut = () => send<unknown>("POST", "/account/logout");
+
+export const setTracked = (id: string, tracked: boolean) =>
+  send<Account>(
+    tracked ? "PUT" : "DELETE",
+    `/account/trackers/${encodeURIComponent(id)}`,
+  );
+
+/** Take an NGO out of the portfolio by withdrawing the quote for it. */
+export const withdrawQuote = (id: string) =>
+  send<Account>("DELETE", `/account/portfolio/${encodeURIComponent(id)}`);
 
 /** What the user enters for a repayment check; an empty field is "not known". */
 export interface RepaymentInput {
@@ -399,18 +474,12 @@ export interface RepaymentCheck {
   rate_at_that_risk_pct: number | null;
 }
 
-export async function postRepaymentCheck(
-  id: string,
-  input: RepaymentInput,
-): Promise<RepaymentCheck> {
-  const res = await fetch(`/api/market/${encodeURIComponent(id)}/repayment`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-  if (!res.ok) throw new Error(`The check could not be run (${res.status}).`);
-  return res.json();
-}
+export const postRepaymentCheck = (id: string, input: RepaymentInput) =>
+  send<RepaymentCheck>(
+    "POST",
+    `/market/${encodeURIComponent(id)}/repayment`,
+    input,
+  );
 
 /** A map window as west, south, east, north. */
 export type MapWindow = [number, number, number, number];

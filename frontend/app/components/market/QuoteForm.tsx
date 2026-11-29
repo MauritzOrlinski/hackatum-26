@@ -1,8 +1,15 @@
 import { useState } from "react";
+import { Link } from "react-router";
 
+import { useAccount } from "~/lib/account";
 import { type MarketBook, postQuote } from "~/lib/api";
+import { formatRate } from "~/lib/format";
+import { ACCOUNT_PATH } from "~/lib/paths";
 
-/** Enter the yearly rate at which you would lend to this NGO. */
+/**
+ * Enter the yearly rate at which you would lend to this NGO. The quote puts the NGO in the
+ * account's portfolio; a new one replaces the last. Without an account, a link to sign in.
+ */
 export function QuoteForm({
   ngoId,
   onQuoted,
@@ -11,6 +18,8 @@ export function QuoteForm({
   /** Called with the book as it is after the quote. */
   onQuoted: (book: MarketBook) => void;
 }) {
+  const { account, refresh } = useAccount();
+  const mine = account?.portfolio.find((h) => h.id === ngoId);
   const [text, setText] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">(
     "idle",
@@ -24,6 +33,7 @@ export function QuoteForm({
     setState("sending");
     try {
       onQuoted(await postQuote(ngoId, rate));
+      refresh(); // the portfolio and its scores follow the quote
       setText("");
       setState("sent");
     } catch {
@@ -31,6 +41,16 @@ export function QuoteForm({
     }
   };
 
+  if (!account) {
+    return (
+      <Link
+        to={ACCOUNT_PATH}
+        className="inline-flex h-10 items-center rounded-lg bg-ink px-4 text-sm font-medium text-surface"
+      >
+        Sign in to quote
+      </Link>
+    );
+  }
   return (
     <form onSubmit={submit}>
       <label htmlFor="quote" className="text-sm font-medium">
@@ -62,12 +82,14 @@ export function QuoteForm({
         </button>
       </div>
       <p className="mt-2 text-xs text-subtle" role="status">
-        {state === "sent" && "Your quote is in the book."}
+        {state === "sent" && "In your portfolio."}
         {state === "failed" && "The quote was not saved. Try again."}
         {state === "idle" &&
           (text.trim() !== "" && !valid
             ? "A rate between 0 and 100 per cent."
-            : "A statement of interest, not a commitment of money.")}
+            : mine
+              ? `Your quote: ${formatRate(mine.my_rate_pct)}`
+              : "")}
       </p>
     </form>
   );

@@ -214,10 +214,17 @@ def _features(con) -> dict[str, dict]:
     return impact._cached("market-features", build)
 
 
+# The quotes that count: of an account only its latest for an NGO, so that quoting again
+# corrects a quote instead of adding weight. Quotes from before accounts all count.
+COUNTED_QUOTES = """SELECT organisation_id, rate_pct, created_at, account_id FROM quote
+    QUALIFY account_id IS NULL
+         OR row_number() OVER (PARTITION BY organisation_id, account_id ORDER BY created_at DESC) = 1"""
+
+
 def _quotes(con) -> dict[str, list[float]]:
     out: dict[str, list[float]] = {}
     for org, rate in con.execute(
-        "SELECT organisation_id, rate_pct FROM quote ORDER BY created_at"
+        f"SELECT organisation_id, rate_pct FROM ({COUNTED_QUOTES}) ORDER BY created_at"
     ).fetchall():
         out.setdefault(org, []).append(rate)
     return out
@@ -239,13 +246,24 @@ def _entry(org_id: str, features: dict, quotes: list[float]) -> dict:
     }
 
 
+def _row(org_id: str, features: dict, quotes: list[float]) -> dict:
+    """An NGO as one line of a list: name, rating and the two rates."""
+    return {k: v for k, v in _entry(org_id, features, quotes).items() if k not in ("model", "market")}
+
+
+def entries(con, org_ids: list[str]) -> list[dict]:
+    """The list lines of these NGOs, in the order given; ids that are not rated are left out."""
+    features, quotes = _features(con), _quotes(con)
+    return [_row(i, features[i], quotes.get(i, [])) for i in dict.fromkeys(org_ids) if i in features]
+
+
 def listing(con, q: str = "") -> list[dict]:
     """Every rated NGO with its two rates, lowest market rate first: the borrowers that our
     data and the quotes together trust most. Among equal rates, the more quoted comes first."""
     quotes = _quotes(con)
     needle = q.strip().lower()
     rows = [
-        {k: v for k, v in _entry(org_id, f, quotes.get(org_id, [])).items() if k not in ("model", "market")}
+        _row(org_id, f, quotes.get(org_id, []))
         for org_id, f in _features(con).items()
         if needle in f["name"].lower()
     ]
@@ -259,7 +277,8 @@ def book(con, org_id: str) -> dict | None:
     if features is None:
         return None
     quotes = con.execute(
-        "SELECT rate_pct, created_at FROM quote WHERE organisation_id = ? ORDER BY created_at DESC", [org_id]
+        f"SELECT rate_pct, created_at FROM ({COUNTED_QUOTES}) WHERE organisation_id = ? ORDER BY created_at DESC",
+        [org_id],
     ).fetchall()
     entry = _entry(org_id, features, [rate for rate, _ in quotes])
     return {
@@ -270,15 +289,15 @@ def book(con, org_id: str) -> dict | None:
     }
 
 
-def add_quote(con, org_id: str, rate_pct: float) -> None:
-    """Record that someone would lend to this NGO at `rate_pct`."""
+def add_quote(con, org_id: str, rate_pct: float, account_id: str | None = None) -> None:
+    """Record that this account would lend to this NGO at `rate_pct`."""
     if org_id not in _features(con):
         raise KeyError(org_id)
     if not 0 <= rate_pct <= MAX_QUOTE_PCT:
         raise ValueError(f"a quote is a yearly rate between 0 and {MAX_QUOTE_PCT:g} per cent")
     con.execute(
-        "INSERT INTO quote (organisation_id, rate_pct, created_at) VALUES (?, ?, ?)",
-        [org_id, rate_pct, datetime.now(UTC).replace(tzinfo=None)],
+        "INSERT INTO quote (organisation_id, rate_pct, created_at, account_id) VALUES (?, ?, ?, ?)",
+        [org_id, rate_pct, datetime.now(UTC).replace(tzinfo=None), account_id],
     )
 
 

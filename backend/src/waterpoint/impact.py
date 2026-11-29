@@ -626,3 +626,9 @@ def organisation_profile(con, org_id: str) -> dict | None:
         "projects": projects[:MAX_PROJECTS],
         "districts": districts,
     }
+
+
+def impact_estimates(con, org_id: str) -> list[dict]:
+    """The estimates of an organisation that carry a verdict: everything but registry counts."""
+    profile = _cached(("profile", org_id), lambda: organisation_profile(con, org_id))
+    return [e for e in profile["estimates"] if e["level"] != "output"] if profile else []

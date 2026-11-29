@@ -2,6 +2,7 @@
 
 export const MAP_PATH = "/";
 export const MARKET_PATH = "/market";
+export const ACCOUNT_PATH = "/account";
 
 // Organisation ids contain slashes and colons, so they travel as a query parameter.
 /** One NGO's page in the market: what we know about it, its rate and its quotes. */
