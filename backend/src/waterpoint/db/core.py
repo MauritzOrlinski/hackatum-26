@@ -275,6 +275,37 @@ CREATE TABLE IF NOT EXISTS tracker (
     PRIMARY KEY (account_id, organisation_id)
 );
 
+-- Whether the districts an organisation worked in improved, and its share of them (see
+-- contribution.py, which fills both tables from scratch).
+CREATE TABLE IF NOT EXISTS ngo_engagement (
+    organisation_id TEXT NOT NULL,
+    region_id       TEXT NOT NULL,
+    start_year      INTEGER,           -- of its first located activity in the district
+    activities      INTEGER NOT NULL,
+    budget_usd      DOUBLE,
+    share           DOUBLE NOT NULL,   -- of the district, among all organisations recorded there
+    share_method    TEXT NOT NULL,     -- 'budget' | 'activities'
+    other_orgs      INTEGER NOT NULL,
+    change          DOUBLE,            -- night lights, before to after the start
+    result          TEXT,              -- 'improved' | 'no effect' | 'worsened'; NULL = not measurable
+    PRIMARY KEY (organisation_id, region_id)
+);
+
+CREATE TABLE IF NOT EXISTS ngo_contribution (
+    organisation_id   TEXT PRIMARY KEY,
+    districts         INTEGER NOT NULL,
+    measured          INTEGER NOT NULL,
+    improved          INTEGER NOT NULL,
+    no_effect         INTEGER NOT NULL,
+    worsened          INTEGER NOT NULL,
+    budget_usd        DOUBLE,
+    owned_improved    DOUBLE NOT NULL,   -- sum of its shares in improved districts
+    owned_measured    DOUBLE NOT NULL,
+    median_other_orgs DOUBLE NOT NULL,
+    p_value           DOUBLE,
+    verdict           TEXT NOT NULL      -- 'evidence found' | 'inconclusive' | 'no evidence'
+);
+
 CREATE TABLE IF NOT EXISTS pipeline_run (
     id          TEXT PRIMARY KEY,
     started_at  TIMESTAMP NOT NULL,

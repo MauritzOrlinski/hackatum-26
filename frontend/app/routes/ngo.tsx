@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { Page } from "~/components/layout/AppHeader";
+import { ContributionSummary } from "~/components/market/ContributionSummary";
 import { ImpactSummary } from "~/components/market/ImpactSummary";
 import { OrderBook } from "~/components/market/OrderBook";
 import { BuyForm } from "~/components/market/BuyForm";
@@ -14,9 +15,11 @@ import { Notice, Skeleton } from "~/components/ui/Notice";
 import { Stat } from "~/components/ui/Stat";
 import { useAccount } from "~/lib/account";
 import {
+  type Contribution,
   type Estimate,
   type MarketBook,
   fetchBook,
+  fetchContribution,
   fetchOrganisation,
   setTracked,
 } from "~/lib/api";
@@ -39,6 +42,7 @@ export default function NgoPage() {
       // only from the activity dataset have no profile
       profile: await fetchOrganisation(id).catch(() => null),
       book: await fetchBook(id).catch(() => null),
+      contribution: await fetchContribution(id).catch(() => null),
     }),
     [id],
   );
@@ -67,6 +71,7 @@ export default function NgoPage() {
               }
               initialBook={state.data.book}
               estimates={state.data.profile?.estimates ?? []}
+              contribution={state.data.contribution}
             />
           ) : (
             <Notice>This organisation could not be loaded.</Notice>
@@ -80,11 +85,14 @@ function NgoView({
   name,
   initialBook,
   estimates,
+  contribution,
 }: {
   name: string;
   /** Null for an organisation that is not rated: only NGOs are. */
   initialBook: MarketBook | null;
   estimates: Estimate[];
+  /** Null without a located activity. */
+  contribution: Contribution | null;
 }) {
   const [book, setBook] = useState(initialBook);
   const { account } = useAccount();
@@ -121,8 +129,13 @@ function NgoView({
           </Card>
         )}
         <Card>
-          <CardHeader title="Project success and impact" />
-          <ImpactSummary estimates={estimates} />
+          <CardHeader title="Impact" />
+          <ContributionSummary contribution={contribution} />
+          {estimates.length > 0 && (
+            <div className="border-t border-line">
+              <ImpactSummary estimates={estimates} />
+            </div>
+          )}
         </Card>
       </div>
 

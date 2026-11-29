@@ -394,11 +394,51 @@ export const buyPosition = (
     confidence,
   });
 
-/** In how many of an NGO's impact estimates the data found evidence. */
+/** How many of an NGO's measured districts improved, and the verdict on it. */
 export interface ImpactCount {
-  estimates: number;
-  found: number;
+  measured: number;
+  improved: number;
+  verdict: Evidence | null;
 }
+
+/** One organisation in one district, from its first located activity there. */
+export interface Engagement {
+  district: string;
+  country: string;
+  start_year: number | null;
+  activities: number;
+  budget_usd: number | null;
+  /** Its part of the district among all organisations recorded there, 0 to 1. */
+  share: number;
+  share_method: "budget" | "activities";
+  other_orgs: number;
+  /** Against districts without any organisation; null when not measurable. */
+  result: "improved" | "no effect" | "worsened" | null;
+}
+
+/** Whether the districts an organisation worked in improved, and its share of them. */
+export interface Contribution {
+  districts: number;
+  measured: number;
+  improved: number;
+  no_effect: number;
+  worsened: number;
+  budget_usd: number | null;
+  /** Sum of its shares in improved districts. */
+  owned_improved: number;
+  median_other_orgs: number;
+  verdict: Evidence;
+  /** How often a district without any organisation counts as improved. */
+  base_rate: number;
+  /** Largest budget first, at most 50. */
+  engagements: Engagement[];
+}
+
+/** Null for an organisation without a located activity. */
+export const fetchContribution = (id: string) =>
+  get<{ contribution: Contribution | null }>(
+    `/market/${encodeURIComponent(id)}/contribution`,
+  ).then((r) => r.contribution);
 
 /** A position in the portfolio: money the account would lend to an NGO at its own rate. */
 export interface Holding extends MarketRow {
@@ -423,9 +463,13 @@ export interface Account {
   account: { name: string };
   portfolio: Holding[];
   trackers: Tracker[];
-  impact: ImpactCount & {
-    /** Per cent of the portfolio's impact estimates with evidence found; null if none. */
+  impact: {
+    /** Per cent of districts improved where the portfolio's NGOs worked, weighted by money. */
     score: number | null;
+    /** The score of picking blindly. */
+    base_score: number;
+    improved: number;
+    measured: number;
     measured_ngos: number;
     ngos: number;
   };

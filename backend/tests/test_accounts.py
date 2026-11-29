@@ -13,15 +13,16 @@ def test_a_password_is_stored_as_a_hash_that_only_it_matches():
     assert not accounts.password_matches("wrong horse", stored)
 
 
-def test_impact_score_is_the_share_of_estimates_with_evidence_and_ignores_unmeasured_ngos():
+def test_impact_score_is_the_improved_share_weighted_by_money_and_ignores_unmeasured_ngos():
     holdings = [
-        {"impact": {"estimates": 3, "found": 2}},
-        {"impact": {"estimates": 1, "found": 0}},
-        {"impact": {"estimates": 0, "found": 0}},
+        {"amount_eur": 300, "impact": {"measured": 10, "improved": 5}},
+        {"amount_eur": 100, "impact": {"measured": 4, "improved": 0}},
+        {"amount_eur": 600, "impact": {"measured": 0, "improved": 0}},
     ]
-    assert accounts.impact_score(holdings) == {
-        "score": 50, "found": 2, "estimates": 4, "measured_ngos": 2, "ngos": 3,
-    }  # fmt: skip
+    score = accounts.impact_score(holdings)
+    assert score["score"] == 38  # (300 x 50 % + 100 x 0 %) / 400
+    assert (score["improved"], score["measured"], score["measured_ngos"], score["ngos"]) == (5, 14, 2, 3)
+    assert score["base_score"] == 20
     assert accounts.impact_score(holdings[2:])["score"] is None
 
 

@@ -399,6 +399,41 @@ go with it. We hold no accounts, so the figures are whatever the user types, and
 a scenario rate under assumed conditions, not a validated probability of default. It does not
 change the market rate.
 
+### Did an NGO contribute?
+
+`backend/src/waterpoint/contribution.py`, filled by `uv run pipeline compute-contribution`
+(a second; needs no download). The server runs it by itself when the tables are empty; run it
+again after loading new activities or night lights.
+
+The unit is an **engagement**: one organisation in one district, from the year of its first
+located activity there (NGO activity dataset and located interventions, water points included).
+
+1. **Outcome**: the change in the district's night lights (background removed) from the
+   3 years before the start to the 5 years from it. Needs 2 years on each side, so starts
+   from 2016 to 2024 can be measured.
+2. **Comparison**: the same change over the same years in the districts of the same country
+   where no organisation has a located activity (all of Africa's where a country has fewer
+   than 10). A district **improved** if it beat 80 % of them, **worsened** if it fell below
+   80 % of them, and showed **no effect** in between. So a district without any NGO
+   "improves" 20 % of the time: that is the chance rate.
+3. **Ownership**: the organisation's share of the district, by budget where every organisation
+   there reports one, otherwise by number of activities. An activity's budget is split evenly
+   over its districts and implementers. "Owned improvements" is the sum of its shares in
+   improved districts.
+4. **Verdict**: a one-sided binomial test of improved districts against the chance rate.
+   *Evidence found* at p < 0.05 with at least 5 measured districts; *no evidence* with 10 or
+   more and no difference; otherwise *inconclusive*.
+
+On the current data: 73,190 engagements of 11,570 organisations, 30,677 measured, 16 % of
+them improved. 111 organisations get "evidence found", 653 "no evidence".
+
+Limits, all of which make this "consistent with a contribution" and never proof:
+organisations choose where they work; a share divides credit and does not show cause; night
+lights respond weakly to water or health work; a project in one village is judged by its
+whole district; the districts of one organisation in one country and year move together, so
+the test is more confident than it should be; and only 3 % of engagements have budgets for
+every organisation in the district, so nearly all shares are by number of activities.
+
 ### Accounts, portfolio and trackers
 
 Quoting needs an account (`/account`, code in `backend/src/waterpoint/accounts.py`): a name
@@ -414,9 +449,9 @@ for 30 days.
   again replaces the position; cancelling removes the quote from the market rate.
 - **Trackers**: NGOs the account follows without quoting, with the change of the market
   rate since it started.
-- **Impact score**: per cent of the impact estimates of the portfolio's NGOs in which the
-  data found evidence (`impact.py`). NGOs without an estimate count neither for nor
-  against. Only about 1 in 100 NGOs has such an estimate today, so most portfolios show "–".
+- **Impact score**: the per cent of districts that improved where the portfolio's NGOs
+  worked, each NGO weighted by the money in the position (see "Did an NGO contribute?").
+  Picking blindly scores 20. NGOs without a measured district count neither for nor against.
 
 Accounts and quotes live in `data/app.duckdb`: replacing that file on the server replaces
 them too. There is no limit on sign-in attempts.

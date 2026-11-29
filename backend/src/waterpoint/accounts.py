@@ -6,9 +6,9 @@ An account has
                 is paid. A position weighs in the NGO's market rate by amount x confidence
                 (market.quote_weight), and cancelling it takes the quote out again
   trackers      NGOs it follows without quoting, with the market rate on the day it started
-  an impact score, from the portfolio: the share of the impact estimates of its NGOs in
-                which the data found evidence (see waterpoint/impact.py). NGOs without an
-                estimate do not count for or against it.
+  an impact score, from the portfolio: the share of districts that improved where its
+                NGOs worked, weighted by the money in each position (contribution.py). NGOs
+                without a measured district do not count for or against it.
 
 Sign-in is a name and a password, nothing else: no e-mail, so there is no way to reset a
 forgotten password. Passwords are stored as salted scrypt hashes, sessions as the hash of a
@@ -21,7 +21,7 @@ import secrets
 import uuid
 from datetime import UTC, datetime
 
-from waterpoint import impact, market
+from waterpoint import contribution, market
 
 NAME = re.compile(r"[A-Za-z0-9_.-]{3,30}")
 MIN_PASSWORD = 8
@@ -136,21 +136,33 @@ def withdraw(con, account_id: str, org_id: str) -> None:
 
 
 def impact_of(con, org_id: str) -> dict:
-    """In how many of an NGO's impact estimates the data found evidence."""
-    estimates = impact.impact_estimates(con, org_id)
-    return {"estimates": len(estimates), "found": sum(e["evidence"] == impact.FOUND for e in estimates)}
+    """How many of an NGO's measured districts improved, and the verdict on it (see
+    contribution.py). All zero for an NGO without a located activity."""
+    row = con.execute(
+        "SELECT measured, improved, verdict FROM ngo_contribution WHERE organisation_id = ?", [org_id]
+    ).fetchone()
+    return dict(zip(("measured", "improved", "verdict"), row or (0, 0, None), strict=True))
 
 
 def impact_score(holdings: list[dict]) -> dict:
-    """The account's impact score from its portfolio: per cent of the impact estimates of its
-    NGOs with evidence found. None while none of its NGOs has an estimate."""
-    estimates = sum(h["impact"]["estimates"] for h in holdings)
-    found = sum(h["impact"]["found"] for h in holdings)
+    """The account's impact score from its portfolio: the per cent of districts that improved
+    where its NGOs worked, each NGO weighted by the money in the position. A district without
+    any NGO improves contribution.BASE_RATE of the time, so that is the score of picking
+    blindly. None while none of its NGOs has a measured district."""
+    measured = [h for h in holdings if h["impact"]["measured"]]
+    weight = sum(h["amount_eur"] or 0 for h in measured)
+    score = None
+    if weight:
+        rates = sum(
+            (h["amount_eur"] or 0) * h["impact"]["improved"] / h["impact"]["measured"] for h in measured
+        )
+        score = round(100 * rates / weight)
     return {
-        "score": round(100 * found / estimates) if estimates else None,
-        "found": found,
-        "estimates": estimates,
-        "measured_ngos": sum(h["impact"]["estimates"] > 0 for h in holdings),
+        "score": score,
+        "base_score": round(100 * contribution.BASE_RATE),
+        "improved": sum(h["impact"]["improved"] for h in measured),
+        "measured": sum(h["impact"]["measured"] for h in measured),
+        "measured_ngos": len(measured),
         "ngos": len(holdings),
     }
 

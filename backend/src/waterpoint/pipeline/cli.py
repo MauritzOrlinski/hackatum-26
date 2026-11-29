@@ -153,6 +153,17 @@ def load_ngo() -> None:
     typer.echo(f"loaded {ngo_load.load_ngo(echo=typer.echo)} NGO activity rows")
 
 
+@app.command("compute-contribution")
+def compute_contribution() -> None:
+    """Test per organisation whether its districts improved, and its share of them."""
+    from waterpoint import contribution
+    from waterpoint.db import core as db
+
+    db.init_db()
+    with db.connect() as con:
+        contribution.compute(con, echo=typer.echo)
+
+
 @app.command("compute-regions")
 def compute_regions(
     indicator: str = typer.Option(

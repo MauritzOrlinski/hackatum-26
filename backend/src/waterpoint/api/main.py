@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from waterpoint import accounts, config, heatmap, impact, literacy, market, national
+from waterpoint import accounts, config, contribution, heatmap, impact, literacy, market, national
 from waterpoint.db import core as db
 from waterpoint.pipeline.run import INDICATORS
 from waterpoint.pipeline.wpdx import ORG_TYPE_SQL
@@ -20,6 +20,9 @@ from waterpoint.pipeline.wpdx import ORG_TYPE_SQL
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
+    with db.connect() as con:  # a database from before the contribution test: fill it once
+        if not con.execute("SELECT 1 FROM ngo_contribution LIMIT 1").fetchone():
+            contribution.compute(con, echo=lambda _: None)
     threading.Thread(target=_warm_up, daemon=True).start()
     yield
 
@@ -358,6 +361,14 @@ def market_quote(
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
         return market.book(con, org_id)
+
+
+@router.get("/market/{org_id:path}/contribution")
+def market_contribution(org_id: str) -> dict:
+    """Whether the districts this organisation worked in improved, and its share of them
+    (see waterpoint/contribution.py). {"contribution": null} without a located activity."""
+    with db.connect(read_only=True) as con:
+        return {"contribution": contribution.of_organisation(con, org_id)}
 
 
 @router.post("/market/{org_id:path}/repayment")
