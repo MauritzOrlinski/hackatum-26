@@ -482,6 +482,20 @@ current data: 1,710 places of 810 NGOs analysed (3,420 areas, about 50 minutes),
 of 724 NGOs with night lights on both sides of their start and a result. On the map the sites
 appear like the energy sites, with the night-light chart.
 
+#### Carrying sites to another database
+
+A database file also holds accounts, quotes and trackers, so it must not be copied over a
+live one. A site run adds only areas and their indicator values, and those travel as two
+Parquet files (about 19 MB for the 3,420 NGO areas):
+
+```
+uv run pipeline export-sites --aoi sector:ngo --out data/transfer    # where the run was
+uv run pipeline import-sites data/transfer                           # where they should go
+```
+
+The import replaces rows with the same key, touches nothing else, and then recomputes the
+contribution tables from that database's own activities.
+
 ### Accounts, portfolio and trackers
 
 Quoting needs an account (`/account`, code in `backend/src/waterpoint/accounts.py`): a name
