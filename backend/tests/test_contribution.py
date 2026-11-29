@@ -103,11 +103,11 @@ def test_a_site_is_judged_against_its_ring_and_against_the_other_sites(tmp_path,
                VALUES ('a', 'water', 'test', 'a', 'NGO-1', 'UGA', 'point', 'D0', DATE '2019-06-01')"""
         )
         # six sites that start in 2019: at "lit" the lights rise against the ring, at the others nothing moves
-        for point in ("lit", "flat1", "flat2", "flat3", "flat4", "flat5"):
+        for place, point in enumerate(("lit", "flat1", "flat2", "flat3", "flat4", "flat5", "flat5-again")):
             for kind in ("site", "control"):
                 db.upsert_aoi(
                     con, id=f"{point}-{kind}", name=f"Site {point}", kind=kind, parent_point_id=point,
-                    geom_wkt=square, install_date=date(2019, 6, 1), meta={"sector": "ngo", "organisation_id": "NGO-1"},
+                    geom_wkt=square, install_date=date(2019, 6, 1), meta={"sector": "ngo", "organisation_id": "NGO-1", "lat": 0.5, "lon": min(place, 5) / 10},
                 )  # fmt: skip
                 rows = [
                     IndicatorRow(date(year, month, 1), date(year, month, 28),
@@ -118,6 +118,7 @@ def test_a_site_is_judged_against_its_ring_and_against_the_other_sites(tmp_path,
         contribution.compute(con, echo=lambda _: None)
         found = contribution.of_organisation(con, "NGO-1")
         places = con.execute(f"SELECT {contribution.PLACES} FROM ngo_contribution").fetchone()
+    # seven sites, two of them at the same place: six are judged
     assert (found["sites"], found["sites_improved"], found["sites_worsened"]) == (6, 1, 0)
     results = {s["name"]: s["result"] for s in found["site_results"]}
     assert results["Site lit"] == "improved" and results["Site flat1"] == "no effect"

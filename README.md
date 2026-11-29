@@ -462,6 +462,11 @@ with doing nothing. A first version tested each site on its own against its year
 variation; it called 2 in 5 sites clearly better or worse, because towns and their outskirts
 drift apart whoever works there, and was dropped.
 
+Places of one NGO closer than about 2 km are one place: only the first is judged. On the
+current data: 1,710 places of 810 NGOs analysed (3,420 areas, about 50 minutes), 1,457 sites
+of 724 NGOs with night lights on both sides of their start and a result. On the map the sites
+appear like the energy sites, with the night-light chart.
+
 ### Accounts, portfolio and trackers
 
 Quoting needs an account (`/account`, code in `backend/src/waterpoint/accounts.py`): a name
