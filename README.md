@@ -21,6 +21,7 @@ backend/    uv project, package `waterpoint`
   pipeline/   one loader per source, and the CLI (`uv run pipeline ...`)
   providers/  satellite indicators for an area (Sentinel-2, Earth Engine)
   db/         DuckDB schema and access
+  solar/      solar panel detector for the solar check (training data, training, detection)
   impact.py   organisation profiles and effect estimates
   countries.py  the countries covered
 frontend/   React Router v7 (SPA mode), Tailwind, MapLibre, Recharts
@@ -408,6 +409,50 @@ mode) or the road-graph snapshot date (single mode), and `meta.caveat =
 "approximation, not routing"`.
 
 
+
+**`solar_kwp`** (`providers/solar.py`, detector in `solar/`). The solar check:
+are the panels an energy site reports actually there? A YOLOv8 detector,
+fine-tuned on 2,542 labelled solar arrays in 31 cm WorldView-3 imagery (Clark &
+Pacifici, *Scientific Data* 10:636, 2023), finds the arrays in a
+very-high-resolution image of the site; box area x 0.75 x 0.2 kWp/m2 gives the
+capacity. The value is the kWp inside the AOI on the image date, `quality` the
+share of the AOI the image covers. The baseline is the last image before the
+install date. Later images also carry the arrays and kWp added since, and for
+sites whose WRI record says solar, the share of the reported capacity that was
+found (`verified` from 90%, `partial`, `missing` below 10%). Only the site is
+held against the reported capacity; the control ring shows solar growth around it.
+
+Panels need 0.6 m per pixel or finer, which no open archive has for these sites,
+so images are not downloaded: put one GeoTIFF per date in
+`data/vhr/<point id, ':' written as '_'>/<YYYY-MM-DD>.tif`. QGIS can export one
+from a basemap: add Esri World Imagery as an XYZ layer
+(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}`,
+older versions via Esri Wayback; check Esri's terms of use), set the project CRS
+to the local UTM zone, then run *Processing > Convert map to raster* on the
+site's extent at 0.3 map units per pixel. Archive images (Maxar, Airbus) and
+drone orthophotos work the same way. Coarser images get `value = NULL`: at 10 m
+a solar home system is a fraction of a pixel, so an empty result there would be
+wrong, not evidence.
+
+```sh
+# once: labels from figshare (doi 10.6084/m9.figshare.22081091), image chips from
+# Maxar after registering (CC BY-NC 4.0). A GPU helps; free Colab is enough.
+uv run python -m waterpoint.solar.prepare_dataset --labels ../data/solar/labels \
+    --images ../data/solar/chips --out ../data/solar/dataset       # holds out tile 3
+uv run --with ultralytics python -m waterpoint.solar.train --data ../data/solar/dataset/data.yaml
+                                                                    # -> data/models/solar.pt
+uv run --with ultralytics pipeline compute --indicator solar_kwp --aoi sector:energy
+uv run --with ultralytics python -m waterpoint.solar.detect ../data/vhr/<point>/<date>.tif \
+    --geojson arrays.geojson       # one rectangle per array: check them on the image in QGIS
+```
+
+Limits: the training images are German rooftops and solar farms, so label 50 to
+100 arrays in our own images (in QGIS, as the paper's authors did) and measure
+precision and recall before trusting the counts. The dataset does not label
+groups of fewer than three panels, so single-panel home systems fall below what
+the detector finds. Capacity from box area is an estimate; calibrate 0.75 and
+0.2 on sites with a known capacity. ultralytics (PyTorch) is deliberately not a
+project dependency, so the API image stays small.
 
 ## Data model (DuckDB, `data/app.duckdb`)
 

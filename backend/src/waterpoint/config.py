@@ -24,6 +24,11 @@ SITE_RADIUS_M = 1000
 CONTROL_INNER_M = 2000
 CONTROL_OUTER_M = 5000
 
+# Solar check (providers/solar.py): very-high-resolution GeoTIFFs per site and date, and the
+# detector's weights (solar/train.py). Both stay out of git like the rest of data/.
+VHR_DIR = Path(os.getenv("VHR_DIR", DATA_DIR / "vhr"))
+SOLAR_WEIGHTS = Path(os.getenv("SOLAR_WEIGHTS", DATA_DIR / "models" / "solar.pt"))
+
 # Dry season is configurable per point via the `dry_season_months` property in
 # the seed GeoJSON. Months must be contiguous and may wrap the year end.
 DEFAULT_DRY_SEASON_MONTHS = [12, 1, 2]

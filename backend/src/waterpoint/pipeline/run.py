@@ -16,9 +16,10 @@ from waterpoint.pipeline.geometry import site_and_control
 from waterpoint.providers.base import Provider
 
 # The last five are computed inside Earth Engine (providers/gee.py): cheap, seconds per AOI.
+# solar_kwp reads local very-high-resolution images instead (providers/solar.py).
 INDICATORS = (
     "ndvi_dry", "ntl", "ndvi_dry_modis", "dw_crops_dry", "dw_built", "buildings", "rain",
-    "dw_trees", "forest_loss_pct",
+    "dw_trees", "forest_loss_pct", "solar_kwp",
 )  # fmt: skip
 
 
@@ -141,6 +142,16 @@ def make_provider(indicator: str, aoi: dict) -> Provider:
         from waterpoint.providers.viirs import ViirsMonthlyNtl
 
         return ViirsMonthlyNtl(config.CACHE_DIR)
+    if indicator == "solar_kwp":
+        from waterpoint.providers.solar import SolarArrays, reported_solar_kw
+
+        # Only the site is held against the capacity the operator reports; the ring is context.
+        point = aoi["parent_point_id"] or aoi["id"]
+        reported = reported_solar_kw(point) if aoi.get("kind") == "site" else None
+        return SolarArrays(
+            point, config.VHR_DIR, config.CACHE_DIR, config.SOLAR_WEIGHTS,
+            install_date=aoi.get("install_date"), reported_kw=reported,
+        )  # fmt: skip
     if indicator in INDICATORS:
         from waterpoint.providers.gee import GEE_INDICATORS
 
