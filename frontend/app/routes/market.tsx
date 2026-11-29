@@ -63,7 +63,7 @@ export default function MarketPage() {
       <h1 className="text-3xl font-semibold tracking-tight">Market</h1>
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
-        <div className="w-full max-w-sm">
+        <div className="min-w-0 flex-1 basis-64">
           <SearchInput
             value={q}
             onChange={(text) => show(text, sort)}
