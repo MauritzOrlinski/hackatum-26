@@ -292,14 +292,15 @@ def test_top_ngos_counts_located_activity_of_ngos_inside_the_window(tmp_path, mo
         assert heatmap.top_ngos(con, (0, 0, 1, 1)) == []
 
 
-def test_strength_is_an_exponential_scale_of_the_size_not_of_the_rank():
+def test_strength_is_a_logarithmic_scale_of_the_size_not_of_the_rank():
     from waterpoint import heatmap
 
     values = {f"d{i}": float(i) for i in range(21)}  # 0 .. 20; the best twentieth starts at 19
     scaled = heatmap.strength(values, bottom=0.0)
     assert scaled["d0"] == 0 and scaled["d19"] == scaled["d20"] == 1
-    # half-way to the top is far below half strength, where a rank would say about 0.5
-    assert 0.1 < scaled["d10"] < 0.25 and heatmap.ranks(values)["d10"] == 0.5
+    # small values are lifted into view, and a larger value always shows stronger
+    assert 0.1 < scaled["d1"] < 0.2 and 0.65 < scaled["d10"] < 0.75
+    assert [scaled[f"d{i}"] for i in range(20)] == sorted(scaled[f"d{i}"] for i in range(20))
     # a worse-than-nothing change shows as nothing, and one extreme district does not set the scale
     assert heatmap.strength(values | {"bad": -5.0, "huge": 1e6}, bottom=0.0)["bad"] == 0
     assert heatmap.strength(values | {"huge": 1e6}, bottom=0.0)["d10"] > 0.1

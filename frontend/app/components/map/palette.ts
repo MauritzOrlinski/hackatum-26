@@ -51,7 +51,7 @@ export type OutcomeMode = "change" | "wellbeing";
 
 /**
  * How the orange layer is scaled: by a district's rank among all districts, or by the size
- * of the measure itself on an exponential scale.
+ * of the measure itself on a logarithmic scale.
  */
 export type OutcomeScale = "relative" | "absolute";
 
@@ -67,10 +67,11 @@ export const OUTCOME_RAMP: Record<OutcomeScale, [number, number][]> = {
     [1, 0.95],
   ],
   absolute: [
+    // even steps, so that weak and strong stay apart
     [0, 0],
-    [0.08, 0],
-    [0.3, 0.5],
-    [0.6, 0.95],
+    [0.1, 0.12],
+    [0.5, 0.5],
+    [1, 0.95],
   ],
 };
 

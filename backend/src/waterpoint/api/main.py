@@ -294,7 +294,7 @@ def heatmap_layer(
     `mode` chooses what the outcome shows: `change` (improvement over time) or `wellbeing`
     (how well off a district is today). Both include the national indicators.
     `scale` chooses how the outcome is drawn: `relative` (rank among all districts) or
-    `absolute` (the size of the measure itself, on an exponential scale).
+    `absolute` (the size of the measure itself, on a logarithmic scale).
     """
     if layer not in ("activity", "outcome"):
         raise HTTPException(404, "layer is 'activity' or 'outcome'")

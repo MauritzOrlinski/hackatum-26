@@ -269,15 +269,16 @@ Zoomed out, the map shows two heat maps on top of each other
     them are always above the median, however little changed.
   - *Absolute*: the size of the measure itself. For a change, 0 is no improvement and the
     value of the best twentieth of districts is full strength; in between the scale is
-    exponential (`heatmap.strength`, steepness 3), so half-way to the top shows as 18 %.
+    logarithmic (`heatmap.strength`, gain 5), so a tenth of the way to the top already shows
+    as 23 % and half-way as 70 %. Most districts changed little; on a straight or exponential
+    scale they all sat near zero and the map was dark.
     Sectors are weighted by how well they are measured: night lights 1, forest loss 1, water
     0.5 (it compares different points visited in the two periods). National indicators do not
     add to the score here; they scale a district's own value by at most 25 % up or down
     (`heatmap.adjusted`). Averaged in as for the ranks, a country-wide gain painted every
     district of a country that had measured no change of its own. For wellbeing, night lights
     and walking time enter on a log scale, and the wealth index is left out, because it only
-    ranks a district within its own country. On this scale most of the map is
-    faint: 90 % of the grid points score below 0.07 on change.
+    ranks a district within its own country.
 - **Measured improvement** (bright orange): per district, how much each sector's measurement changed
   from 2016–20 to 2021–25, ranked among all districts of Africa and averaged over the sectors
   measured there. Forest: yearly forest loss; energy: night lights (see below); water: share of visited

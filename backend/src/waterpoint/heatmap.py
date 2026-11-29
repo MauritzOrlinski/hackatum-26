@@ -16,7 +16,7 @@ not say one caused the other.
 
 import json
 from datetime import date
-from math import expm1, log1p
+from math import log1p
 from statistics import mean
 
 from waterpoint import impact, literacy, national
@@ -46,11 +46,11 @@ MODES = ("change", "wellbeing")  # what the outcome layer shows
 # How a district's value becomes its strength on the map:
 #   relative  its rank among all districts: half of them are always "above the median",
 #             however little changed, and the best district is full strength by definition
-#   absolute  the size of the measure itself (strength): little change shows as little
+#   absolute  the size of the measure itself (strength): no change shows as nothing
 SCALES = ("relative", "absolute")
 STRENGTH_TOP = 0.95  # the value that is full strength; beyond it everything is "full"
 STRENGTH_BOTTOM = 0.05  # for levels, the value that is no strength
-STEEPNESS = 3.0  # of the exponential scale: half-way to the top shows as 18 %, not 50 %
+LOG_GAIN = 5.0  # of the logarithmic scale: a tenth of the way to the top shows as 23 %, half-way as 70 %
 # How much each measured change counts on the absolute scale, by how well it is measured:
 # night lights and forest loss are yearly series for every district; the water figure
 # compares different points visited in the two windows, so it counts half.
@@ -91,12 +91,14 @@ NATIONAL_WEIGHT = 0.25
 
 
 def strength(values: dict[str, float], bottom: float | None = None) -> dict[str, float]:
-    """Each key's value on an absolute, exponential scale from 0 to 1 (higher is better).
+    """Each key's value on an absolute, logarithmic scale from 0 to 1 (higher is better).
 
     0 is `bottom` (for a change: 0, no improvement; for a level, when None: the value of the
     lowest twentieth), 1 is the value of the best twentieth, so a few extreme districts do
-    not set the scale. In between the scale is exponential (STEEPNESS): small values stay
-    faint and the large ones stand out, unlike a rank, which spreads everything evenly.
+    not set the scale. In between the scale is logarithmic (LOG_GAIN): most districts changed
+    little, and on a straight scale they would all be near zero and the map dark. The log
+    lifts the small values into view while a larger value still always shows stronger, and
+    no improvement stays exactly 0, unlike a rank, where half the map is "above the median".
     """
     if len(values) < MIN_DISTRICTS:
         return {}
@@ -107,7 +109,7 @@ def strength(values: dict[str, float], bottom: float | None = None) -> dict[str,
     if top <= bottom:
         return {}
     return {
-        k: expm1(STEEPNESS * min(1.0, max(0.0, (v - bottom) / (top - bottom)))) / expm1(STEEPNESS)
+        k: log1p(LOG_GAIN * min(1.0, max(0.0, (v - bottom) / (top - bottom)))) / log1p(LOG_GAIN)
         for k, v in values.items()
     }
 
@@ -360,8 +362,8 @@ def wellbeing_strength(con) -> dict[str, float]:
     Night lights and walking time enter by their size (on a log scale: a district ten times
     brighter is not ten times better off); the national indicators scale the result by
     their level (adjusted). The wealth index is left out: it only says where a district
-    stands within its own country, and as a plain rank next to two exponential strengths it
-    decided the picture, lighting up the best-off corner of every poor country.
+    stands within its own country, which is not an absolute measure; put in as a rank it
+    lit up the best-off corner of every poor country.
     """
     lights = strength({r: log1p(recent) for r, (_, recent) in _night_lights(con).items()})
     minutes = con.execute(
@@ -492,7 +494,7 @@ def outcome_geojson(con, sectors=None, mode: str = "change", scale: str = "relat
                sectors play no part
 
     `scale` chooses between the rank among all districts ("relative") and the size of the
-    measure itself on an exponential scale ("absolute", see SCALES).
+    measure itself on a logarithmic scale ("absolute", see SCALES).
 
     Only points inside a district with a value are returned, each with the value as `w`.
     """
