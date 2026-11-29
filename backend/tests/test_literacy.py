@@ -28,7 +28,7 @@ def test_a_national_figure_can_tip_two_districts_that_are_close(monkeypatch):
     monkeypatch.setattr(heatmap, "health_access", lambda con: {})
     monkeypatch.setattr(heatmap, "relative_wealth", lambda con: {})
     monkeypatch.setattr(heatmap, "_countries", lambda con: {})
-    monkeypatch.setattr(heatmap, "national_ranks", lambda countries, kind: [{"a": 1, "b": 0, "no_local_data": 1}])
+    monkeypatch.setattr(heatmap, "national_ranks", lambda countries, kind, **kwargs: [{"a": 1, "b": 0, "no_local_data": 1}])
     # a: (0.5 + 0.25) / 1.25 = 0.60 overtakes b: 0.55 / 1.25 = 0.44; c has no national figure: 0.40
     assert heatmap.economic_wellbeing(None) == {"a": 1, "b": 0.5, "c": 0}
 

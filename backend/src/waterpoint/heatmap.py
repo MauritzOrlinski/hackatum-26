@@ -42,6 +42,10 @@ OUTCOMES = {
     "forest": ("yearly forest loss, in percentage points of year-2000 forest", False),
     "energy": ("night lights, relative to where the district started (see light_change)", True),
 }
+INDICATORS = (
+    "water", "forest", "energy", "health_access", "relative_wealth",
+    "literacy", "under_five_mortality", "clean_cooking", "basic_sanitation",
+)
 MODES = ("change", "wellbeing")  # what the outcome layer shows
 # How a district's value becomes its strength on the map:
 #   relative  its rank among all districts: half of them are always "above the median",
@@ -137,12 +141,14 @@ def national_change(series: list[dict]) -> float | None:
     return mean(recent) - mean(earlier) if recent and earlier else None
 
 
-def national_values(kind: str, year: int | None = None) -> list[dict[str, float]]:
+def national_values(kind: str, year: int | None = None, indicators=None) -> list[dict[str, float]]:
     """One dict per national indicator: country -> its level today (`kind` "level") or its
     change between the windows ("change"), turned so that higher is better."""
     year = date.today().year if year is None else year
     out = []
     for indicator, by_country in _national_series().items():
+        if indicators is not None and indicator not in indicators:
+            continue
         sign = -1 if indicator in NATIONAL_LOWER_IS_BETTER else 1
         values = {}
         for country, series in by_country.items():
@@ -157,18 +163,18 @@ def _per_district(by_country: dict[str, float], countries: dict[str, str]) -> di
     return {r: by_country[c] for r, c in countries.items() if c in by_country}
 
 
-def national_ranks(countries: dict[str, str], kind: str, year: int | None = None) -> list[dict[str, float]]:
+def national_ranks(countries: dict[str, str], kind: str, year: int | None = None, indicators=None) -> list[dict[str, float]]:
     """One dict per national indicator: district -> rank of its country among the countries
     (1 = best). Countries are ranked once, so a country with many districts counts once."""
-    return [_per_district(ranks(values), countries) for values in national_values(kind, year)]
+    return [_per_district(ranks(values), countries) for values in national_values(kind, year, indicators)]
 
 
 def national_strengths(
-    countries: dict[str, str], kind: str, year: int | None = None
+    countries: dict[str, str], kind: str, year: int | None = None, indicators=None
 ) -> list[dict[str, float]]:
     """The same on the absolute scale: for a change, 0 is no improvement."""
     bottom = 0.0 if kind == "change" else None
-    return [_per_district(strength(values, bottom), countries) for values in national_values(kind, year)]
+    return [_per_district(strength(values, bottom), countries) for values in national_values(kind, year, indicators)]
 
 
 def weighted_mean(
@@ -332,7 +338,7 @@ def health_access(con) -> dict[str, float]:
     return ranks({region_id: -minutes for region_id, minutes in rows})
 
 
-def economic_wellbeing(con) -> dict[str, float]:
+def economic_wellbeing(con, indicators=None) -> dict[str, float]:
     """District -> how well off it is today, 0 to 1: the rank of a weighted mean of ranks.
 
     Local measurements, weight 1 each:
@@ -347,14 +353,21 @@ def economic_wellbeing(con) -> dict[str, float]:
     a district with its own country, the national ones compare countries, the other two
     compare all districts of Africa.
     """
-    local = [economic_state(con), health_access(con), relative_wealth(con)]
-    combined = combine(local, national_ranks(_countries(con), "level"))
+    selected = _sectors(indicators, INDICATORS)
+    local = [
+        compute(con)
+        for indicator, compute in (
+            ("energy", economic_state), ("health_access", health_access), ("relative_wealth", relative_wealth)
+        )
+        if indicator in selected
+    ]
+    combined = combine(local, national_ranks(_countries(con), "level", indicators=selected))
     # Averages of ranks bunch up in the middle; ranking them again spreads the districts
     # evenly from 0 to 1, so that the map's "median" is the median district.
     return ranks(combined)
 
 
-def wellbeing_strength(con) -> dict[str, float]:
+def wellbeing_strength(con, indicators=None) -> dict[str, float]:
     """District -> how well off it is today on the absolute scale, 0 to 1.
 
     Night lights and walking time enter by their size (on a log scale: a district ten times
@@ -363,13 +376,20 @@ def wellbeing_strength(con) -> dict[str, float]:
     stands within its own country, and as a plain rank next to two exponential strengths it
     decided the picture, lighting up the best-off corner of every poor country.
     """
-    lights = strength({r: log1p(recent) for r, (_, recent) in _night_lights(con).items()})
-    minutes = con.execute(
-        "SELECT region_id, value FROM region_indicator WHERE indicator = 'health_walk_min' AND value IS NOT NULL"
-    ).fetchall()
-    health = strength({r: -log1p(m) for r, m in minutes})
-    local = [(1.0, lights), (1.0, health)]
-    return adjusted(weighted_mean(local, []), national_strengths(_countries(con), "level"))
+    selected = _sectors(indicators, INDICATORS)
+    local = []
+    if "energy" in selected:
+        lights = strength({r: log1p(recent) for r, (_, recent) in _night_lights(con).items()})
+        local.append((1.0, lights))
+    if "health_access" in selected:
+        minutes = con.execute(
+            "SELECT region_id, value FROM region_indicator WHERE indicator = 'health_walk_min' AND value IS NOT NULL"
+        ).fetchall()
+        health = strength({r: -log1p(m) for r, m in minutes})
+        local.append((1.0, health))
+    return adjusted(
+        weighted_mean(local, []), national_strengths(_countries(con), "level", indicators=selected)
+    )
 
 
 def _district_outcomes(con) -> dict[str, dict[str, float]]:
@@ -482,7 +502,7 @@ def _unit_condition(con) -> str:
     return impact._cached("map-units", build)
 
 
-def outcome_geojson(con, sectors=None, mode: str = "change", scale: str = "relative") -> str:
+def outcome_geojson(con, sectors=None, mode: str = "change", scale: str = "relative", indicators=None) -> str:
     """Grid points on land, weighted by one of two things (`mode`):
 
     change     how much the chosen sectors improved from 2016-20 to 2021-25, adjusted by the
@@ -497,18 +517,19 @@ def outcome_geojson(con, sectors=None, mode: str = "change", scale: str = "relat
     Only points inside a district with a value are returned, each with the value as `w`.
     """
     sectors = _sectors(sectors)
+    indicators = _sectors(indicators, INDICATORS)
 
     def build() -> str:
         absolute = scale == "absolute"
         if mode == "wellbeing":
-            index = wellbeing_strength(con) if absolute else economic_wellbeing(con)
+            index = wellbeing_strength(con, indicators) if absolute else economic_wellbeing(con, indicators)
         else:
-            outcomes = {s: v for s, v in _district_outcomes(con).items() if s in sectors}
+            outcomes = {s: v for s, v in _district_outcomes(con).items() if s in sectors and s in indicators}
             countries = _countries(con)
             if absolute:
-                index = outcome_strength(outcomes, national_strengths(countries, "change"))
+                index = outcome_strength(outcomes, national_strengths(countries, "change", indicators=indicators))
             else:
-                index = outcome_index(outcomes, national_ranks(countries, "change"))
+                index = outcome_index(outcomes, national_ranks(countries, "change", indicators=indicators))
         west, south, east, north = AFRICA_BBOX
         cell = OUTCOME_CELL_DEG
         # every grid point inside a province or district, with its district if it has one
@@ -525,7 +546,7 @@ def outcome_geojson(con, sectors=None, mode: str = "change", scale: str = "relat
         ).fetchall()
         return _points((x, y, index[r]) for x, y, r in grid if r in index)
 
-    return impact._cached(("heatmap-outcome", sectors, mode, scale), build)
+    return impact._cached(("heatmap-outcome", sectors, mode, scale, indicators), build)
 
 
 def top_ngos(con, bbox: tuple[float, float, float, float], sectors=None, limit: int = 8) -> list[dict]:

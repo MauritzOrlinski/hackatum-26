@@ -1,3 +1,4 @@
+import type { HeatIndicator } from "./indicatorOptions";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre 6 looks for its worker file next to its own module, which does not
@@ -57,6 +58,7 @@ interface Props {
   selectedPointId: string | null;
   /** Sectors included in the heat maps. */
   sectors: MapSector[];
+  indicators: HeatIndicator[];
   /** Show only the activity and water points of these organisations; empty for everyone. */
   orgIds: string[];
   showActivity: boolean;
@@ -86,6 +88,7 @@ function useLatest<T>(value: T) {
 export function MapView({
   aois,
   selectedPointId,
+  indicators,
   sectors,
   orgIds,
   showActivity,
@@ -111,6 +114,7 @@ export function MapView({
     orgIds,
     outcomeMode,
     outcomeScale,
+    indicators,
   });
   const showActivityRef = useLatest(showActivity);
   const showOutcomeRef = useLatest(showOutcome);
@@ -206,13 +210,14 @@ export function MapView({
   }, [aois]);
 
   // The lists are new arrays on every render; their contents decide.
+  const indicatorKey = indicators.join(",");
   const sectorKey = sectors.join(",");
   const orgKey = orgIds.join("\n");
   useEffect(() => {
     const map = mapRef.current;
     if (map) setHeatFilter(map, filterRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sectorKey, orgKey, outcomeMode, outcomeScale]);
+  }, [sectorKey, orgKey, outcomeMode, outcomeScale, indicatorKey]);
 
   useEffect(() => {
     const map = mapRef.current;

@@ -1,3 +1,4 @@
+import type { HeatIndicator } from "./indicatorOptions";
 // The two heat maps, drawn on top of each other on the dark map: where the
 // activity is (blue) and where measured outcomes improved most (bright orange). Where both are strong the two
 // blue is drawn over the orange. The backend sends weighted points on a regular grid
@@ -27,6 +28,7 @@ const ORG_BOOST = 4;
 
 export interface HeatFilter {
   sectors: MapSector[];
+  indicators: HeatIndicator[];
   /** Organisation ids; empty for everyone. Applies to the activity only. */
   orgIds: string[];
   outcomeMode: OutcomeMode;
@@ -40,6 +42,7 @@ function dataUrl(layer: HeatLayer, filter: HeatFilter): string {
   else {
     params.set("mode", filter.outcomeMode);
     params.set("scale", filter.outcomeScale);
+    params.set("indicators", filter.indicators.join(","));
   }
   return `/api/heatmap/${layer}?${params}`;
 }

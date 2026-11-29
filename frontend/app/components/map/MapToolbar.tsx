@@ -1,3 +1,4 @@
+import { INDICATOR_OPTIONS, type HeatIndicator } from "./indicatorOptions";
 import { useEffect, useRef, useState } from "react";
 
 import { Switch } from "~/components/ui/Field";
@@ -44,6 +45,8 @@ export interface PickedOrg {
 }
 
 interface Props {
+  indicators: HeatIndicator[];
+  onIndicators: (indicators: HeatIndicator[]) => void;
   sectors: MapSector[];
   onSectors: (sectors: MapSector[]) => void;
   orgs: PickedOrg[];
@@ -51,7 +54,7 @@ interface Props {
 }
 
 /** The bar floating over the top left of the map: organisation search and the sector filter. */
-export function MapToolbar({ sectors, onSectors, orgs, onOrgs }: Props) {
+export function MapToolbar({ sectors, onSectors, orgs, onOrgs, indicators, onIndicators }: Props) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<"results" | "filter" | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -82,7 +85,9 @@ export function MapToolbar({ sectors, onSectors, orgs, onOrgs }: Props) {
         s === id ? on : sectors.includes(s),
       ),
     );
-  const filtered = sectors.length < SECTOR_OPTIONS.length;
+  const total = SECTOR_OPTIONS.length + INDICATOR_OPTIONS.length;
+  const selected = sectors.length + indicators.length;
+  const filtered = selected < total;
 
   return (
     <div
@@ -117,7 +122,7 @@ export function MapToolbar({ sectors, onSectors, orgs, onOrgs }: Props) {
         >
           <FilterIcon />
           {filtered
-            ? `${sectors.length} of ${SECTOR_OPTIONS.length}`
+            ? `${selected} of ${total}`
             : "Filter"}
         </button>
       </div>
@@ -130,9 +135,9 @@ export function MapToolbar({ sectors, onSectors, orgs, onOrgs }: Props) {
 
       {open === "filter" && (
         <Dropdown>
-          <div className="space-y-3 p-4">
+          <div className="max-h-[calc(100dvh-9rem)] space-y-3 overflow-y-auto p-4">
             <p className="text-xs font-medium text-ink">
-              Included in the heat maps
+              Sectors included in the heat maps
             </p>
             {SECTOR_OPTIONS.map((option) => (
               <Switch
@@ -143,6 +148,27 @@ export function MapToolbar({ sectors, onSectors, orgs, onOrgs }: Props) {
                 <span className="block text-xs font-medium">
                   {option.label}
                 </span>
+                <span className="block text-xs text-muted">{option.text}</span>
+              </Switch>
+            ))}
+            <p className="border-t border-line pt-3 text-xs font-medium text-ink">
+              Outcome indicators
+            </p>
+            <p className="text-xs text-muted">
+              Each indicator applies to the modes listed below. National indicators
+              adjust districts with a selected local measurement.
+            </p>
+            {INDICATOR_OPTIONS.map((option) => (
+              <Switch
+                key={option.id}
+                checked={indicators.includes(option.id)}
+                onChange={(on) => onIndicators(
+                  INDICATOR_OPTIONS.map((item) => item.id).filter((id) =>
+                    id === option.id ? on : indicators.includes(id),
+                  ),
+                )}
+              >
+                <span className="block text-xs font-medium">{option.label}</span>
                 <span className="block text-xs text-muted">{option.text}</span>
               </Switch>
             ))}

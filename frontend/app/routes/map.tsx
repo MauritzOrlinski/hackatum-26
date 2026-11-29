@@ -1,3 +1,4 @@
+import { ALL_HEAT_INDICATORS, type HeatIndicator } from "~/components/map/indicatorOptions";
 import { Suspense, lazy, useState } from "react";
 import { useSearchParams } from "react-router";
 
@@ -50,6 +51,7 @@ export default function MapPage() {
     "energy",
     "other",
   ]);
+  const [indicators, setIndicators] = useState<HeatIndicator[]>(ALL_HEAT_INDICATORS);
   const [orgs, setOrgs] = useState<PickedOrg[]>([]);
   const [showActivity, setShowActivity] = useState(true);
   const [showOutcome, setShowOutcome] = useState(true);
@@ -73,6 +75,7 @@ export default function MapPage() {
         <MapView
           aois={aois}
           selectedPointId={selectedSite}
+          indicators={indicators}
           sectors={sectors}
           orgIds={orgs.map((o) => o.id)}
           showActivity={showActivity}
@@ -92,7 +95,9 @@ export default function MapPage() {
 
       <ErrorBoundary>
         <MapToolbar
+          indicators={indicators}
           sectors={sectors}
+          onIndicators={setIndicators}
           onSectors={setSectors}
           orgs={orgs}
           onOrgs={setOrgs}
