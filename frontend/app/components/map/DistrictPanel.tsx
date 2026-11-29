@@ -224,7 +224,7 @@ function LiteracyCard({
         {data.eligible
           ? "Counts in the wellbeing and improvement scores with a quarter of the weight of a local measurement."
           : data.status === "stale"
-            ? `Latest observation is over ${data.max_age} years old: left out of the scores and grey on the literacy map.`
+            ? `Latest observation is over ${data.max_age} years old, so it is left out of the scores.`
             : "Literacy is unavailable, so it is left out of the scores."}{" "}
         This country-level figure is shared by every district. It does not
         measure local literacy or NGO impact.
@@ -312,7 +312,7 @@ function NationalCard({
         {data.eligible
           ? "Counts in the wellbeing and improvement scores with a quarter of the weight of a local measurement."
           : data.status === "stale"
-            ? `Over ${data.max_age} years old: left out of the scores and grey on its map.`
+            ? `Over ${data.max_age} years old, so it is left out of the scores.`
             : "Unavailable, so it is left out of the scores."}{" "}
         National estimates shared by every district, not local measurements or
         evidence of NGO impact.

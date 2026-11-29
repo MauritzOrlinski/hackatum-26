@@ -1,4 +1,3 @@
-import json
 
 import pytest
 
@@ -32,24 +31,6 @@ def test_freshness_and_units(monkeypatch):
     assert national.context("under_five_mortality", "D", year=2026)["latest"] is None
 
 
-@pytest.mark.parametrize("indicator,expected", [("under_five_mortality", {"a": 1, "a2": 1, "b": 0, "c": .5}),
-                                                ("clean_cooking", {"a": 0, "a2": 0, "b": 1, "c": .5})])
-def test_direction_and_country_weight(monkeypatch, indicator, expected):
-    monkeypatch.setattr(national, "snapshot", lambda key: {"countries": {"A": [], "B": [], "C": []}})
-    monkeypatch.setattr(national, "context", lambda key, c: {
-        "eligible": True, "latest": {"value": {"A": 20, "B": 80, "C": 50}[c]},
-    })
-
-    class Connection:
-        def execute(self, sql):
-            return self
-
-        def fetchall(self):
-            return [("a", "A"), ("a2", "A"), ("b", "B"), ("c", "C"), ("missing", "D")]
-
-    assert national.district_ranks(Connection(), indicator) == expected
-
-
 def test_national_indicators_adjust_wellbeing_with_a_quarter_weight_and_never_create_a_district(monkeypatch):
     monkeypatch.setattr(heatmap, "economic_state", lambda con: {"a": .6, "b": .5, "c": .4})
     monkeypatch.setattr(heatmap, "health_access", lambda con: {})
@@ -77,23 +58,3 @@ def test_national_ranks_rank_countries_once_and_turn_mortality_around(monkeypatc
     mortality, cooking = heatmap.national_ranks(countries, "level", year=2026)
     assert mortality == {"a": 1, "a2": 1, "b": 0, "c": .5}  # fewer deaths is better
     assert cooking == {"a": 0, "a2": 0, "b": 1, "c": .5}
-
-
-@pytest.mark.parametrize("indicator", national.INDICATORS)
-def test_map_keeps_raw_units_and_stale_geometry(monkeypatch, indicator):
-    monkeypatch.setattr(national, "context", lambda key, c: {
-        "eligible": c == "A", "latest": {"value": 155, "year": 2024},
-        "status": "included" if c == "A" else "stale",
-    })
-
-    class Connection:
-        def execute(self, sql):
-            assert "level = 1" in sql
-            return self
-
-        def fetchall(self):
-            return [(c, '{"type":"Polygon","coordinates":[]}') for c in ("A", "B")]
-
-    features = json.loads(heatmap.outcome_geojson(Connection(), mode=indicator))["features"]
-    assert features[0]["properties"]["value"] == 155
-    assert features[1]["properties"]["value"] is None

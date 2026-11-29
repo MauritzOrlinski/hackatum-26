@@ -286,8 +286,7 @@ def heatmap_layer(
     `org` may be repeated and limits the activity to those organisations; the
     outcome is measured per district and cannot be limited to an organisation.
     `mode` chooses what the outcome shows: `change` (improvement over time) or `wellbeing`
-    (local indicators only), or `literacy`, `under_five_mortality`,
-    `clean_cooking`, and `basic_sanitation` (national values as polygons).
+    (how well off a district is today). Both include the national indicators.
     """
     if layer not in ("activity", "outcome"):
         raise HTTPException(404, "layer is 'activity' or 'outcome'")

@@ -308,16 +308,12 @@ basic sanitation) count in both scores (`heatmap.national_ranks`, `heatmap.combi
 - A district needs at least one local measurement to be scored: national figures adjust a
   score, they never make one.
 
-They can also be shown on their own as map modes. National map layers use the latest
-observation within ten calendar years; older observations remain available in the history and
-are marked stale on maps.
+They have no map mode of their own. The district panel shows each with its value, year,
+source and history; observations older than ten years stay in the history but are left out of
+the scores.
 
-The **Child mortality** and **Clean cooking** map modes use province polygons with
-the same national value throughout each country. Mortality is deaths before age
-five per 1,000 live births (lower is better); cooking is population with access to
-clean cooking fuels and technologies, in percent (higher is better). The mortality
-colour scale runs from 0 to 150, with larger values sharing the lightest colour;
-raw values remain available in district details. Grey means missing or stale data.
+Mortality is deaths before age five per 1,000 live births (lower is better); cooking is
+population with access to clean cooking fuels and technologies, in percent (higher is better).
 District cards show the latest value, year, source, published history and change
 in the appropriate units. These histories do not establish NGO impact. Annual modelled estimates are not annual surveys.
 
@@ -501,19 +497,12 @@ New indicators are just new `indicator` values.
   pixels, and rural radiance is close to the sensor's noise floor, so single
   months are noisy.
 
-The **Literacy** map toggle shows fresh national adult literacy percentages on a fixed
-0–100% colour scale, using province polygons with the same value throughout each country.
-Grey marks missing or stale observations. While a national indicator is shown, the NGO activity
-heat is hidden; it returns with the Change or Economic wellbeing mode. Click a district for the observation year and history.
-
 ### Basic sanitation
 
-The **Sanitation** map mode and district card show the national percentage of
+The district card shows the national percentage of
 people using at least basic sanitation: improved facilities not shared with other
 households (World Bank `SH.STA.BASS.ZS`, WHO/UNICEF JMP, CC BY 4.0).
-The map uses a
-fixed 0–100% scale, higher is better, with grey for missing or stale observations.
-The card includes the observation year, source and published history without filling gaps.
+Higher is better. The card includes the observation year, source and published history without filling gaps.
 Coverage spans 54 countries, with 49 reporting a 2024 estimate; years differ by country.
 Refresh only this snapshot with
 `backend/.venv/bin/python scripts/refresh-national.py --indicator basic_sanitation`,

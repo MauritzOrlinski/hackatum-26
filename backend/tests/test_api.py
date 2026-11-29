@@ -166,18 +166,6 @@ def test_region_at_returns_indicators_and_shared_organisations(client):
     assert client.get("/regions/at", params={"lon": 0, "lat": 0}).status_code == 404
 
 
-@pytest.mark.parametrize("mode", ["under_five_mortality", "clean_cooking", "basic_sanitation"])
-def test_national_outcome_endpoint(client, mode):
-    with db.connect() as con:
-        con.execute(
-            """INSERT INTO region (id, country, name, level, source, geom)
-               VALUES ('test-UGA', 'UGA', 'Test province', 1, 'test',
-                       ST_GeomFromText('POLYGON((32 0,33 0,33 1,32 1,32 0))'))"""
-        )
-    response = client.get('/heatmap/outcome', params={'mode': mode})
-    assert response.status_code == 200
-    features = response.json()['features']
-    assert len(features) == 1
-    assert features[0]['properties']['country'] == 'UGA'
-    assert features[0]['properties']['value'] is not None
-    assert features[0]['properties']['year'] == 2024
+@pytest.mark.parametrize("mode", ["literacy", "under_five_mortality", "clean_cooking", "basic_sanitation"])
+def test_national_indicators_are_part_of_the_scores_not_map_modes(client, mode):
+    assert client.get(f"/heatmap/outcome?mode={mode}").status_code == 422

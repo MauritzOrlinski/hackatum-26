@@ -152,12 +152,7 @@ export function MapView({
       addLandLayer(map, () => onReadyRef.current()); // then the placeholder can go
       addHeatLayers(map, filterRef.current, heat);
       setHeatLayerVisible(map, "activity", showActivityRef.current);
-      setHeatLayerVisible(
-        map,
-        "outcome",
-        showOutcomeRef.current,
-        filterRef.current.outcomeMode,
-      );
+      setHeatLayerVisible(map, "outcome", showOutcomeRef.current);
       addWaterPointLayers(map, filterRef.current.orgIds); // before the site layers, which draw on top
       addFinancialLayer(map);
       setFinancialVisible(map, showFinancialRef.current);
@@ -223,8 +218,8 @@ export function MapView({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (map) setHeatLayerVisible(map, "outcome", showOutcome, outcomeMode);
-  }, [showOutcome, outcomeMode]);
+    if (map) setHeatLayerVisible(map, "outcome", showOutcome);
+  }, [showOutcome]);
 
   useEffect(() => {
     const map = mapRef.current;

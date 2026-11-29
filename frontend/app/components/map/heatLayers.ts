@@ -11,13 +11,8 @@ import type { MapSector } from "~/lib/api";
 import {
   HEAT_STYLE,
   type HeatLayer,
-  NATIONAL_MODES,
-  NATIONAL_NO_DATA,
-  NATIONAL_RAMP,
-  type NationalMode,
   type OutcomeMode,
   heatColor,
-  isNationalMode,
 } from "./palette";
 import { DETAIL_FULL_ZOOM, DETAIL_ZOOM, EMPTY } from "./zoom";
 
@@ -39,12 +34,7 @@ function dataUrl(layer: HeatLayer, filter: HeatFilter): string {
   const params = new URLSearchParams({ sectors: filter.sectors.join(",") });
   if (layer === "activity")
     for (const id of filter.orgIds) params.append("org", id);
-  // a national indicator is drawn by its own layer; the heat underneath stays the wellbeing one
-  else
-    params.set(
-      "mode",
-      isNationalMode(filter.outcomeMode) ? "wellbeing" : filter.outcomeMode,
-    );
+  else params.set("mode", filter.outcomeMode);
   return `/api/heatmap/${layer}?${params}`;
 }
 const MAX_ZOOM = DETAIL_FULL_ZOOM + 1;
@@ -165,72 +155,15 @@ export function setHeatFilter(map: maplibregl.Map, filter: HeatFilter) {
   );
 }
 
-/**
- * A national indicator as filled countries, the same value in every province of a country.
- * Added the first time it is shown; the four of them are not needed for the first picture.
- */
-function addNationalLayer(map: maplibregl.Map, mode: NationalMode) {
-  const lowerIsBetter = mode === "under_five_mortality";
-  const [worse, middle, better] = NATIONAL_RAMP;
-  // percentages run from 0 to 100; child mortality from 150 per 1,000 (or more) down to 0
-  const top = lowerIsBetter ? 150 : 100;
-  map.addSource(mode, {
-    type: "geojson",
-    data: `/api/heatmap/outcome?mode=${mode}`,
-  });
-  map.addLayer(
-    {
-      id: mode,
-      type: "fill",
-      source: mode,
-      paint: {
-        "fill-color": [
-          "case",
-          ["==", ["get", "value"], null],
-          NATIONAL_NO_DATA,
-          [
-            "interpolate",
-            ["linear"],
-            ["get", "value"],
-            0,
-            lowerIsBetter ? better : worse,
-            top / 2,
-            middle,
-            top,
-            lowerIsBetter ? worse : better,
-          ],
-        ],
-        "fill-opacity": 0.8,
-      },
-    },
-    map.getStyle().layers.find((l) => l.type === "symbol")?.id,
-  );
-}
-
-/**
- * Show or hide a heat map. For the outcome, `mode` says what is shown instead of the heat
- * when it is a national indicator.
- */
 export function setHeatLayerVisible(
   map: maplibregl.Map,
   layer: HeatLayer,
   visible: boolean,
-  mode: OutcomeMode = "change",
 ) {
-  if (!map.getLayer(layerId(layer))) return; // the map has not loaded yet
-  const national = layer === "outcome" && isNationalMode(mode);
-  if (layer === "outcome") {
-    if (visible && national && !map.getLayer(mode)) addNationalLayer(map, mode);
-    for (const other of NATIONAL_MODES.filter((m) => map.getLayer(m)))
-      map.setLayoutProperty(
-        other,
-        "visibility",
-        visible && other === mode ? "visible" : "none",
-      );
-  }
-  map.setLayoutProperty(
-    layerId(layer),
-    "visibility",
-    visible && !national ? "visible" : "none",
-  );
+  if (map.getLayer(layerId(layer)))
+    map.setLayoutProperty(
+      layerId(layer),
+      "visibility",
+      visible ? "visible" : "none",
+    );
 }

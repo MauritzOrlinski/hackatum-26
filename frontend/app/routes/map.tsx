@@ -2,7 +2,7 @@ import { Suspense, lazy, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { DistrictPanel } from "~/components/map/DistrictPanel";
-import { type OutcomeMode, isNationalMode } from "~/components/map/palette";
+import type { OutcomeMode } from "~/components/map/palette";
 import { MapLegend } from "~/components/map/MapLegend";
 import { MapPlaceholder } from "~/components/map/MapPlaceholder";
 import { MapToolbar, type PickedOrg } from "~/components/map/MapToolbar";
@@ -71,9 +71,7 @@ export default function MapPage() {
           selectedPointId={selectedSite}
           sectors={sectors}
           orgIds={orgs.map((o) => o.id)}
-          // filled countries of a national indicator would hide the activity heat; it returns
-          // with the previous mode, the switch keeps the user's choice
-          showActivity={showActivity && !isNationalMode(outcomeMode)}
+          showActivity={showActivity}
           showOutcome={showOutcome}
           outcomeMode={outcomeMode}
           showFinancial={showFinancial}

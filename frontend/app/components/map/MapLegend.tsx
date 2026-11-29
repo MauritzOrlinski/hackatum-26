@@ -6,21 +6,15 @@ import { ChevronDownIcon } from "~/components/ui/icons";
 import {
   FINANCIAL_COLOR,
   type HeatLayer,
-  NATIONAL_MODES,
-  NATIONAL_RAMP,
   type OutcomeMode,
   WATER_STATUS,
   heatColor,
-  isNationalMode,
 } from "./palette";
 
-/**
- * The orange layer in each of its modes: tab label, title, the ends of its scale and,
- * for the national indicators, one line on what the number is.
- */
+/** The orange layer in its two modes: tab label, title, and the ends of its scale. */
 const OUTCOME: Record<
   OutcomeMode,
-  { tab: string; title: string; ends: [string, string]; note?: string }
+  { tab: string; title: string; ends: [string, string] }
 > = {
   change: {
     tab: "Change",
@@ -32,32 +26,8 @@ const OUTCOME: Record<
     title: "Economic wellbeing today",
     ends: ["median", "best off"],
   },
-  literacy: {
-    tab: "Literacy",
-    title: "Adult literacy, by country",
-    ends: ["0%", "100%"],
-    note: "Adults who can read and write.",
-  },
-  under_five_mortality: {
-    tab: "Child mortality",
-    title: "Under-five mortality, by country",
-    ends: ["150+ per 1,000", "0"],
-    note: "Deaths before age five per 1,000 births.",
-  },
-  clean_cooking: {
-    tab: "Clean cooking",
-    title: "Clean cooking access, by country",
-    ends: ["0%", "100%"],
-    note: "People with clean cooking fuels.",
-  },
-  basic_sanitation: {
-    tab: "Sanitation",
-    title: "Basic sanitation, by country",
-    ends: ["0%", "100%"],
-    note: "People with a toilet not shared with other households.",
-  },
 };
-const MODES: OutcomeMode[] = ["change", "wellbeing", ...NATIONAL_MODES];
+const MODES: OutcomeMode[] = ["change", "wellbeing"];
 
 interface Props {
   showActivity: boolean;
@@ -121,7 +91,6 @@ export function MapLegend({
               layer="outcome"
               title={OUTCOME[outcomeMode].title}
               ends={OUTCOME[outcomeMode].ends}
-              national={isNationalMode(outcomeMode)}
               checked={showOutcome}
               onChange={onShowOutcome}
             />
@@ -129,7 +98,7 @@ export function MapLegend({
               <div
                 role="group"
                 aria-label="What the orange layer shows"
-                className="mt-2 grid grid-cols-2 gap-0.5 rounded-lg border border-line p-0.5"
+                className="mt-2 flex rounded-lg border border-line p-0.5"
               >
                 {MODES.map((mode) => (
                   <button
@@ -137,7 +106,7 @@ export function MapLegend({
                     type="button"
                     aria-pressed={outcomeMode === mode}
                     onClick={() => onOutcomeMode(mode)}
-                    className={`rounded-md px-1 py-1 font-medium transition-colors ${
+                    className={`flex-1 rounded-md py-1 font-medium transition-colors ${
                       outcomeMode === mode
                         ? "bg-ink text-surface"
                         : "text-muted hover:text-ink"
@@ -147,12 +116,6 @@ export function MapLegend({
                   </button>
                 ))}
               </div>
-            )}
-            {showOutcome && OUTCOME[outcomeMode].note && (
-              <p className="mt-2 text-subtle">
-                {OUTCOME[outcomeMode].note} One value per country, latest within
-                ten years; grey means none.
-              </p>
             )}
           </div>
 
@@ -215,13 +178,10 @@ function HeatLayerRow({
   layer,
   title,
   ends,
-  national = false,
   checked,
   onChange,
 }: {
   layer: HeatLayer;
-  /** A national indicator: its own three-colour scale, not the heat colour. */
-  national?: boolean;
   title: string;
   /** Labels under the left and right end of the scale. */
   ends: [string, string];
@@ -238,9 +198,7 @@ function HeatLayerRow({
           <div
             className="mt-2 h-1.5 rounded-full"
             style={{
-              background: national
-                ? `linear-gradient(to right, ${NATIONAL_RAMP.join(", ")})`
-                : `linear-gradient(to right, ${heatColor(layer, 0.1)}, ${heatColor(layer, 1)})`,
+              background: `linear-gradient(to right, ${heatColor(layer, 0.1)}, ${heatColor(layer, 1)})`,
             }}
           />
           <div className="mt-1 flex justify-between text-subtle">

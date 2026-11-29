@@ -45,27 +45,8 @@ export function heatColor(layer: HeatLayer, alpha: number): string {
   return `rgba(${HEAT_STYLE[layer].rgb.join(", ")}, ${alpha})`;
 }
 
-/** Indicators that exist per country only and are drawn as filled countries, not as heat. */
-export const NATIONAL_MODES = [
-  "literacy",
-  "under_five_mortality",
-  "clean_cooking",
-  "basic_sanitation",
-] as const;
-export type NationalMode = (typeof NATIONAL_MODES)[number];
-
-/**
- * What the orange layer shows: improvement over time, how well off a district is today,
- * or one of the national indicators.
- */
-export type OutcomeMode = "change" | "wellbeing" | NationalMode;
-
-export const isNationalMode = (mode: OutcomeMode): mode is NationalMode =>
-  (NATIONAL_MODES as readonly string[]).includes(mode);
-
-/** Colours of the national indicators, from the worse to the better end of the scale. */
-export const NATIONAL_RAMP = ["#fff0cc", "#ffad4a", "#b94300"] as const;
-export const NATIONAL_NO_DATA = "#59616b";
+/** What the orange layer shows: improvement over time, or how well off a district is today. */
+export type OutcomeMode = "change" | "wellbeing";
 
 /** Water points by whether water was available at the last visit. */
 export const WATER_STATUS = [
