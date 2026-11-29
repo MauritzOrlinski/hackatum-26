@@ -1,4 +1,4 @@
-from waterpoint import heatmap, literacy, national
+from waterpoint import heatmap, literacy
 
 
 def test_freshness_and_history(monkeypatch):
@@ -16,21 +16,21 @@ def test_freshness_and_history(monkeypatch):
         },
     )
     fresh = literacy.context("AAA", year=2026)
-    assert fresh["eligible"] and fresh["weight"] == 0
+    assert fresh["eligible"] and fresh["weight"] == 0.25
     assert fresh["change_pp"] == 30
     assert literacy.context("BBB", year=2026)["status"] == "stale"
     assert literacy.context("CCC", year=2026)["status"] == "missing"
     assert literacy.context("DDD", year=2026)["latest"] is None
 
 
-def test_literacy_does_not_affect_wellbeing(monkeypatch):
-    monkeypatch.setattr(national, "district_ranks", lambda con, key: {})
+def test_a_national_figure_can_tip_two_districts_that_are_close(monkeypatch):
     monkeypatch.setattr(heatmap, "economic_state", lambda con: {"a": 0.5, "b": 0.55, "c": 0.4})
     monkeypatch.setattr(heatmap, "health_access", lambda con: {})
     monkeypatch.setattr(heatmap, "relative_wealth", lambda con: {})
-    monkeypatch.setattr(literacy, "district_ranks", lambda con: {"a": 1, "b": 0, "no_local_data": 1})
-    # National literacy cannot reverse the local ranking or create districts.
-    assert heatmap.economic_wellbeing(None) == {"a": 0.5, "b": 1, "c": 0}
+    monkeypatch.setattr(heatmap, "_countries", lambda con: {})
+    monkeypatch.setattr(heatmap, "national_ranks", lambda countries, kind: [{"a": 1, "b": 0, "no_local_data": 1}])
+    # a: (0.5 + 0.25) / 1.25 = 0.60 overtakes b: 0.55 / 1.25 = 0.44; c has no national figure: 0.40
+    assert heatmap.economic_wellbeing(None) == {"a": 1, "b": 0.5, "c": 0}
 
 
 def test_snapshot_coverage_and_values():

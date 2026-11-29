@@ -294,11 +294,23 @@ The three are not independent (the wealth index is modelled from satellite image
 one scale, so read it as a rough picture of where activity sits, not as a measurement. The
 sector filter does not apply to this mode.
 
-National literacy, under-five mortality and clean cooking access are displayed
-separately and do not contribute to wellbeing. Wellbeing remains the final rank
-of the mean of available local night-light, healthcare-access and relative-wealth
-ranks. National map layers use the latest observation within ten calendar years;
-older observations remain available in the history and are marked stale on maps.
+The four national indicators (adult literacy, under-five mortality, clean cooking access,
+basic sanitation) count in both scores (`heatmap.national_ranks`, `heatmap.combine`):
+
+- **Economic wellbeing** uses the latest observation of each, if at most ten years old.
+- **Change** uses the mean of the observations in 2021–25 minus the mean of those in
+  2016–20; one observation in each period is enough.
+- Countries are ranked against each other, with lower mortality as better, and every district
+  takes its country's rank.
+- Each national indicator has a quarter of the weight of a local measurement
+  (`NATIONAL_WEIGHT`), so the four together weigh as much as one. With full weight, four
+  numbers that are the same in every district would turn the map into a map of countries.
+- A district needs at least one local measurement to be scored: national figures adjust a
+  score, they never make one.
+
+They can also be shown on their own as map modes. National map layers use the latest
+observation within ten calendar years; older observations remain available in the history and
+are marked stale on maps.
 
 The **Child mortality** and **Clean cooking** map modes use province polygons with
 the same national value throughout each country. Mortality is deaths before age
@@ -307,8 +319,7 @@ clean cooking fuels and technologies, in percent (higher is better). The mortali
 colour scale runs from 0 to 150, with larger values sharing the lightest colour;
 raw values remain available in district details. Grey means missing or stale data.
 District cards show the latest value, year, source, published history and change
-in the appropriate units. These histories do not alter the district improvement
-score or establish NGO impact. Annual modelled estimates are not annual surveys.
+in the appropriate units. These histories do not establish NGO impact. Annual modelled estimates are not annual surveys.
 
 Bundled World Bank series `SH.DYN.MORT` (UN IGME) and `EG.CFT.ACCS.ZS`
 (Tracking SDG 7) both cover all 54 countries annually from 2000–2024; mortality
@@ -322,8 +333,7 @@ CC BY 4.0; the clean-cooking source metadata additionally references CC BY-NC 3.
 The bundled World Bank / UNESCO UIS snapshot (`SE.ADT.LITR.ZS`, adults 15+, both sexes)
 was updated 2026-11-11: 53 countries have observations and 49 have at least two.
 District details show the national value and year, inclusion status, all actual observations,
-and first-to-last percentage-point change. This history is separate from the district
-improvement score; gaps are not interpolated. National data cannot establish district literacy
+and first-to-last percentage-point change. Gaps are not interpolated. National data cannot establish district literacy
 or attribute changes to NGOs. Data license: CC BY 4.0; source:
 https://data.worldbank.org/indicator/SE.ADT.LITR.ZS.
 
@@ -501,7 +511,7 @@ heat is hidden; it returns with the Change or Economic wellbeing mode. Click a d
 The **Sanitation** map mode and district card show the national percentage of
 people using at least basic sanitation: improved facilities not shared with other
 households (World Bank `SH.STA.BASS.ZS`, WHO/UNICEF JMP, CC BY 4.0).
-It is displayed separately and does not contribute to wellbeing. The map uses a
+The map uses a
 fixed 0–100% scale, higher is better, with grey for missing or stale observations.
 The card includes the observation year, source and published history without filling gaps.
 Coverage spans 54 countries, with 49 reporting a 2024 estimate; years differ by country.

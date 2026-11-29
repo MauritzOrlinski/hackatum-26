@@ -245,6 +245,8 @@ def test_wellbeing_averages_the_parts_a_district_has(monkeypatch):
     monkeypatch.setattr(heatmap, "economic_state", lambda con: {"a": 1.0, "b": 0.0})
     monkeypatch.setattr(heatmap, "health_access", lambda con: {"a": 0.5, "c": 0.4})
     monkeypatch.setattr(heatmap, "relative_wealth", lambda con: {"a": 0.0})
+    monkeypatch.setattr(heatmap, "_countries", lambda con: {})
+    monkeypatch.setattr(heatmap, "national_ranks", lambda countries, kind: [])
     monkeypatch.setattr(heatmap.literacy, "district_ranks", lambda con: {})
     # means: a 0.5, b 0.0, c 0.4; ranked again among the three
     assert heatmap.economic_wellbeing(None) == {"a": 1.0, "b": 0.0, "c": 0.5}

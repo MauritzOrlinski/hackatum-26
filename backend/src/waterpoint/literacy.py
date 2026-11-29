@@ -5,7 +5,7 @@ from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
-WEIGHT = 0.0  # National indicators are displayed separately from wellbeing.
+WEIGHT = 0.25  # share of one local measurement in the scores; heatmap.NATIONAL_WEIGHT
 MAX_AGE = 10
 
 

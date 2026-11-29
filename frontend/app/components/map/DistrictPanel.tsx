@@ -222,10 +222,10 @@ function LiteracyCard({
       </p>
       <p className="mt-2 text-xs text-muted">
         {data.eligible
-          ? "Shown separately; literacy does not contribute to the wellbeing score."
+          ? "Counts in the wellbeing and improvement scores with a quarter of the weight of a local measurement."
           : data.status === "stale"
-            ? `Latest observation is over ${data.max_age} years old; shown as stale on the literacy map.`
-            : "Literacy is unavailable. It does not contribute to wellbeing."}{" "}
+            ? `Latest observation is over ${data.max_age} years old: left out of the scores and grey on the literacy map.`
+            : "Literacy is unavailable, so it is left out of the scores."}{" "}
         This country-level figure is shared by every district. It does not
         measure local literacy or NGO impact.
       </p>
@@ -233,7 +233,8 @@ function LiteracyCard({
         <p className="mt-2 text-sm tabular-nums">
           {data.change_pp >= 0 ? "+" : ""}
           {data.change_pp.toFixed(1)} percentage points, {first.year}–
-          {data.latest.year}. Separate from the district improvement score.
+          {data.latest.year}. The improvement score compares 2016–20 with
+          2021–25.
         </p>
       )}
       {data.series.length > 0 && (
@@ -309,10 +310,10 @@ function NationalCard({
             ? "Population using improved sanitation facilities not shared with other households; higher is better."
             : "Population with access to clean cooking fuels and technologies; higher is better."}{" "}
         {data.eligible
-          ? "Shown separately; this indicator does not contribute to the wellbeing score."
+          ? "Counts in the wellbeing and improvement scores with a quarter of the weight of a local measurement."
           : data.status === "stale"
-            ? `Over ${data.max_age} years old; shown as stale on its separate map.`
-            : "Unavailable. This indicator does not contribute to wellbeing."}{" "}
+            ? `Over ${data.max_age} years old: left out of the scores and grey on its map.`
+            : "Unavailable, so it is left out of the scores."}{" "}
         National estimates shared by every district, not local measurements or
         evidence of NGO impact.
       </p>
@@ -321,8 +322,8 @@ function NationalCard({
           {data.change >= 0 ? "+" : ""}
           {data.change.toFixed(1)}{" "}
           {mortality ? "deaths per 1,000 live births" : "percentage points"},{" "}
-          {data.series[0].year}–{data.latest.year}. Separate from the district
-          improvement score.
+          {data.series[0].year}–{data.latest.year}. The improvement score
+          compares 2016–20 with 2021–25.
         </p>
       )}
       {data.series.length > 0 && (
