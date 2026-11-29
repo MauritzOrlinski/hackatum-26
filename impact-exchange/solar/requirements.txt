@@ -1,0 +1,4 @@
+# Only for the solar detector in this folder. The exchange itself needs nothing but Python.
+ultralytics>=8.1
+# GeoTIFF input. Not needed for PNG/JPEG images with --before-bounds/--after-bounds.
+rasterio>=1.3

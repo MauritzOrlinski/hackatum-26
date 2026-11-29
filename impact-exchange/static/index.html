@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Impact Exchange</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e1620'/%3E%3Cpath d='M7 21l6-7 5 4 7-9' stroke='%234fd1c5' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/market">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 22l7-8 6 5 9-11" /></svg>
+      <span>Impact Exchange</span>
+    </a>
+    <nav id="nav">
+      <a href="#/market">Market</a>
+      <a href="#/portfolio">My portfolio</a>
+      <a href="#/impact">Impact</a>
+      <a href="#/submit">Submit</a>
+      <a href="#/admin">Committee</a>
+    </nav>
+    <div class="spacer"></div>
+    <div id="wallet" class="wallet"></div>
+    <label class="persona">
+      <span>Acting as</span>
+      <select id="persona" aria-label="Persona"></select>
+    </label>
+  </header>
+  <main id="view" class="view"><div class="loading">Loading…</div></main>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <footer class="foot">Demo · NGOs, prices and impact figures are illustrative · Impact points are the committee's common unit across causes</footer>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
