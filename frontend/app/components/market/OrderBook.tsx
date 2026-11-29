@@ -7,6 +7,10 @@ const HEIGHT = 96;
 const PAD = 16;
 const AXIS_Y = 58;
 const MAX_LISTED = 8;
+/** Room a marker's label needs, in the chart's own units. */
+const LABEL_WIDTH = 44;
+/** How far a marker steps aside when the other one is at the same rate. */
+const SIDE_STEP = 2;
 
 /** The quotes on a rate axis, with our rate and the market rate marked. */
 export function OrderBook({ book }: { book: MarketBook }) {
@@ -17,6 +21,11 @@ export function OrderBook({ book }: { book: MarketBook }) {
   const x = (rate: number) =>
     PAD + ((rate - low) / (high - low)) * (WIDTH - 2 * PAD);
   const ticks = [low, (low + high) / 2, high];
+  // Without quotes the two rates are the same, and with few they are close: the two markers
+  // then stand side by side instead of on top of each other.
+  const close =
+    Math.abs(x(book.model_rate_pct) - x(book.market_rate_pct)) < LABEL_WIDTH;
+  const oursLeft = book.model_rate_pct <= book.market_rate_pct;
 
   return (
     <div>
@@ -53,8 +62,18 @@ export function OrderBook({ book }: { book: MarketBook }) {
             />
           );
         })}
-        <Marker x={x(book.model_rate_pct)} color={CONTROL_COLOR} label="Ours" />
-        <Marker x={x(book.market_rate_pct)} color={SITE_COLOR} label="Market" />
+        <Marker
+          x={x(book.model_rate_pct)}
+          color={CONTROL_COLOR}
+          label="Ours"
+          side={close ? (oursLeft ? "left" : "right") : "middle"}
+        />
+        <Marker
+          x={x(book.market_rate_pct)}
+          color={SITE_COLOR}
+          label="Market"
+          side={close ? (oursLeft ? "right" : "left") : "middle"}
+        />
       </svg>
 
       {book.quotes.length === 0 ? (
@@ -88,13 +107,19 @@ function Marker({
   x,
   color,
   label,
+  side,
 }: {
   x: number;
   color: string;
   label: string;
+  /** "middle": alone, label centred. "left"/"right": next to the other marker. */
+  side: "left" | "middle" | "right";
 }) {
+  const step = side === "left" ? -SIDE_STEP : side === "right" ? SIDE_STEP : 0;
+  const anchor =
+    side === "left" ? "end" : side === "right" ? "start" : "middle";
   return (
-    <g>
+    <g transform={`translate(${step} 0)`}>
       <line
         x1={x}
         x2={x}
@@ -106,7 +131,7 @@ function Marker({
       <text
         x={x}
         y={10}
-        textAnchor="middle"
+        textAnchor={anchor}
         fontSize="11"
         fontWeight="600"
         fill={color}
