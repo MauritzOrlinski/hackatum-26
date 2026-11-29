@@ -7,8 +7,6 @@ inconclusive / no evidence**, never as a score.
 
 - **Map.** Water points (WPDx), and analysed sites (wells, forest carbon
   projects, mini-grids) each with a comparison ring and indicator time series.
-  A click elsewhere opens the district: its indicators and the organisations
-  active there.
 - **Organisations.** A directory of everyone named on an activity, and a page
   per organisation with its projects, counted outputs and effect estimates.
 
@@ -154,8 +152,10 @@ district's outcome between the organisations with located activities there: by
 reported budget when all of them report one, otherwise equally. It is a sharing
 rule, not attribution.
 
-In the app, clicking a site shows the charts of its sector, and clicking
-anywhere else opens the district with its indicators and organisations.
+In the app, clicking a site shows the charts of its sector. Once zoomed in (zoom 8 and closer), a card under
+the layers panel lists the NGOs with the most activity on record in the part of the map on
+screen, each linked to its page in the market. It counts records in view (activities, sites,
+water points); that says who is present, not who is largest or most effective.
 
 What was found while collecting this, including the limits of tracing
 activities to organisations, is in [docs/overnight-report.md](docs/overnight-report.md).
@@ -246,6 +246,7 @@ The Vite dev server proxies `/api/*` to the backend.
 | `GET /aois/{id}/timeseries?indicator=ndvi_dry\|ntl` | site and control series plus `install_date`; `id` may be a point, site or control id |
 | `GET /water-points?bbox=&org=` | WPDx points as slim GeoJSON (id, `status_id`, `install_year`); `bbox` (west,south,east,north) limits them to a map window, `org` (repeatable) to organisations |
 | `GET /heatmap/activity?sectors=&org=`, `GET /heatmap/outcome?sectors=` | weighted grid points for the map's two heat maps; `sectors` is a comma-separated choice of water, forest, energy and (activity only) other, `org` (repeatable) limits the activity to organisations |
+| `GET /top-ngos?bbox=&sectors=` | the NGOs with the most located activity in a map window (west,south,east,north) |
 | `GET /regions/at?lon=&lat=` | the district at a point: yearly indicators and organisations with shares |
 | `GET /water-points/{wpdx_id}` | details of one water point (URL-encode the `+` in the id) |
 | `GET /organisations?q=&sector=&country=&org_type=&measured=` | organisation directory, largest first |
@@ -308,9 +309,10 @@ basic sanitation) count in both scores (`heatmap.national_ranks`, `heatmap.combi
 - A district needs at least one local measurement to be scored: national figures adjust a
   score, they never make one.
 
-They have no map mode of their own. The district panel shows each with its value, year,
+They have no map mode of their own. `GET /regions/at` returns each with its value, year,
 source and history; observations older than ten years stay in the history but are left out of
-the scores.
+the scores. The district panel that showed this (`components/map/DistrictPanel.tsx`) is no
+longer opened from the map: a click on the map used to open it, which got in the way.
 
 Mortality is deaths before age five per 1,000 live births (lower is better); cooking is
 population with access to clean cooking fuels and technologies, in percent (higher is better).
@@ -354,8 +356,8 @@ per district and does not change with the organisation.
 
 The second page treats every NGO as a borrower (`backend/src/waterpoint/market.py`).
 
-- **Our rate** comes from a scorecard over the NGO's activity records (track record, activities
-  implemented, funders, countries, recent activity, reported budget). The score gives a rating
+- **Our rate** comes from a scorecard over the NGO's records (track record, number of activities,
+  sites and water points, funders, countries, recent activity, reported budget). The score gives a rating
   from A to E, the rating a probability of default, and
   `rate = risk-free rate + risk premium + probability of default × loss given default`.
 - **Quotes**: on an NGO's page anyone can enter the yearly rate at which they would lend.
@@ -367,7 +369,10 @@ The second page treats every NGO as a borrower (`backend/src/waterpoint/market.p
 The scorecard reads activity records, not accounts: we hold no income, debt or reserves for
 these organisations. The risk-free rate, the default probabilities, the premiums and the loss
 given default are placeholder assumptions at the top of `market.py`, and a quote is a statement
-of interest, not money. 2,471 NGOs with at least three implemented activities are rated.
+of interest, not money. Every NGO with at least one record is rated, about 15,400: aid
+activities it implemented, water points, registry sites, or an entry in the NGO activity dataset.
+Three quarters of them have so few records that they start at the lowest rating; funders and
+budgets are only known for aid activities, so an NGO known from water points scores nothing there.
 
 The NGO page also keeps what the organisation page showed: counted outputs, effect estimates
 with a verdict (water points against peers, sites against their comparison ring, districts

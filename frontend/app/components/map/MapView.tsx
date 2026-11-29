@@ -6,7 +6,7 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { useEffect, useRef } from "react";
 
 import { SHEET_CLEARANCE_PX } from "~/components/ui/Sheet";
-import type { AoiCollection, MapSector } from "~/lib/api";
+import type { AoiCollection, MapSector, MapWindow } from "~/lib/api";
 
 import {
   addHeatLayers,
@@ -25,7 +25,6 @@ import { addLandLayer } from "./landLayer";
 import type { OutcomeMode } from "./palette";
 import { AFRICA, AFRICA_PADDING, DETAIL_ZOOM } from "./zoom";
 import {
-  WATER_POINT_LAYER,
   addWaterPointLayers,
   setNgoOnly,
   setWaterPointOrgs,
@@ -67,10 +66,10 @@ interface Props {
   showWaterPoints: boolean;
   ngoOnly: boolean;
   onSelect: (pointId: string) => void;
-  /** A click on the map that hit neither a site nor a water point. */
-  onMapClick: (lon: number, lat: number) => void;
   /** Called when single sites and water points become visible or disappear. */
   onDetailChange: (zoomedIn: boolean) => void;
+  /** The part of the map on screen while zoomed in, after each move; null when zoomed out. */
+  onViewChange: (view: MapWindow | null) => void;
   /** Called once, when the map has drawn its first picture of Africa. */
   onReady: () => void;
 }
@@ -95,15 +94,15 @@ export function MapView({
   showWaterPoints,
   ngoOnly,
   onSelect,
-  onMapClick,
   onDetailChange,
+  onViewChange,
   onReady,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const onSelectRef = useLatest(onSelect);
-  const onMapClickRef = useLatest(onMapClick);
   const onDetailChangeRef = useLatest(onDetailChange);
+  const onViewChangeRef = useLatest(onViewChange);
   const onReadyRef = useLatest(onReady);
   const filterRef = useLatest({ sectors, orgIds, outcomeMode });
   const showActivityRef = useLatest(showActivity);
@@ -131,6 +130,17 @@ export function MapView({
         zoomedIn = !zoomedIn;
         onDetailChangeRef.current(zoomedIn);
       }
+    });
+    map.on("moveend", () => {
+      if (map.getZoom() < DETAIL_ZOOM) return onViewChangeRef.current(null);
+      const b = map.getBounds();
+      const round = (v: number) => Math.round(v * 1000) / 1000;
+      onViewChangeRef.current([
+        round(b.getWest()),
+        round(b.getSouth()),
+        round(b.getEast()),
+        round(b.getNorth()),
+      ]);
     });
     map.on("resize", () => lockToAfrica(map, false));
     if (import.meta.env.DEV) Object.assign(window, { __map: map }); // handy in the console
@@ -160,14 +170,6 @@ export function MapView({
       setNgoOnly(map, ngoOnlyRef.current);
       addSiteLayers(map, aoisRef.current);
 
-      map.on("click", (e) => {
-        const layers = [...SITE_CLICK_LAYERS, WATER_POINT_LAYER].filter((l) =>
-          map.getLayer(l),
-        );
-        if (map.queryRenderedFeatures(e.point, { layers }).length === 0) {
-          onMapClickRef.current(e.lngLat.lng, e.lngLat.lat);
-        }
-      });
       for (const layer of SITE_CLICK_LAYERS) {
         map.on("click", layer, (e) => {
           const id = e.features?.[0]?.properties?.parent_point_id;

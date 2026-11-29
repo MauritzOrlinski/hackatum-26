@@ -373,6 +373,22 @@ def market_repayment(
     return result
 
 
+@router.get("/top-ngos")
+def top_ngos(
+    bbox: str = Query(..., description="west,south,east,north"),
+    sectors: str | None = None,
+    limit: int = Query(8, ge=1, le=50),
+) -> dict:
+    """The NGOs with the most located activity inside a map window (heatmap.top_ngos)."""
+    try:
+        west, south, east, north = (float(v) for v in bbox.split(","))
+    except ValueError:
+        raise HTTPException(422, "bbox is west,south,east,north") from None
+    chosen = None if sectors is None else sectors.split(",")
+    with db.connect(read_only=True) as con:
+        return {"ngos": heatmap.top_ngos(con, (west, south, east, north), chosen, limit)}
+
+
 @router.get("/financial-points")
 def financial_points(request: Request) -> Response:
     """Banks, ATMs, mobile money agents and similar places from OpenStreetMap as GeoJSON

@@ -411,3 +411,56 @@ def outcome_geojson(con, sectors=None, mode: str = "change") -> str:
         return _points((x, y, index[r]) for x, y, r in grid if r in index)
 
     return impact._cached(("heatmap-outcome", sectors, mode), build)
+
+
+def top_ngos(con, bbox: tuple[float, float, float, float], sectors=None, limit: int = 8) -> list[dict]:
+    """The NGOs with the most located activity inside a map window (west, south, east, north).
+
+    Counted is what the activity heat map counts: the cleaned NGO activities, and water
+    points and registry sites whose organisation is typed as an NGO. Republishers of other
+    people's data (AidData) are left out. "Most activity" is a count of records, not a
+    measure of size or of impact: one organisation's 500 water points outrank another's
+    single large programme.
+    """
+    from waterpoint.pipeline.iati import DATA_PUBLISHERS
+
+    sectors = _sectors(sectors, ACTIVITY_SECTORS)
+    if not sectors:
+        return []
+    west, south, east, north = bbox
+    marks = ", ".join("?" * len(sectors))
+    rows = con.execute(
+        f"""WITH acts AS (
+                SELECT organisation_id, map_key AS key, org_name AS name, false AS water_point
+                FROM ngo_activity
+                WHERE lon BETWEEN ? AND ? AND lat BETWEEN ? AND ? AND sector IN ({marks})
+                  AND org_type ILIKE '%NGO%' AND organisation_id IS NOT NULL
+                UNION ALL
+                SELECT i.organisation_id, i.source || ':' || i.source_id, NULL, i.source = 'wpdx'
+                FROM intervention i JOIN organisation o ON o.id = i.organisation_id
+                WHERE i.source <> 'iati' AND o.org_type = 'ngo'
+                  AND i.lon BETWEEN ? AND ? AND i.lat BETWEEN ? AND ? AND i.sector IN ({marks})
+            )
+            SELECT a.organisation_id, coalesce(any_value(o.name), any_value(a.name)),
+                   count(DISTINCT a.key), count(DISTINCT a.key) FILTER (WHERE a.water_point)
+            FROM acts a LEFT JOIN organisation o ON o.id = a.organisation_id
+            GROUP BY 1 ORDER BY 3 DESC, 2 LIMIT ?""",
+        [
+            west,
+            east,
+            south,
+            north,
+            *sectors,
+            west,
+            east,
+            south,
+            north,
+            *sectors,
+            limit + len(DATA_PUBLISHERS),
+        ],
+    ).fetchall()
+    return [
+        {"id": org_id, "name": name, "activities": n, "water_points": water}
+        for org_id, name, n, water in rows
+        if org_id not in DATA_PUBLISHERS
+    ][:limit]

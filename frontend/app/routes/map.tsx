@@ -1,16 +1,21 @@
 import { Suspense, lazy, useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { DistrictPanel } from "~/components/map/DistrictPanel";
 import type { OutcomeMode } from "~/components/map/palette";
 import { MapLegend } from "~/components/map/MapLegend";
 import { MapPlaceholder } from "~/components/map/MapPlaceholder";
+import { TopNgos } from "~/components/map/TopNgos";
 import { MapToolbar, type PickedOrg } from "~/components/map/MapToolbar";
 import { SitePanel } from "~/components/map/SitePanel";
 import { ErrorBoundary } from "~/components/ui/ErrorBoundary";
 import { Notice } from "~/components/ui/Notice";
 import { Sheet } from "~/components/ui/Sheet";
-import { type AoiCollection, fetchAois, type MapSector } from "~/lib/api";
+import {
+  type MapWindow,
+  type AoiCollection,
+  fetchAois,
+  type MapSector,
+} from "~/lib/api";
 import { APP_NAME } from "~/lib/theme";
 import { useAsync } from "~/lib/useAsync";
 
@@ -25,11 +30,8 @@ const MapView = lazy(() =>
 
 const NO_SITES: AoiCollection = { type: "FeatureCollection", features: [] };
 
-/** What the right-hand sheet shows: an analysed site, a district, or nothing. */
-type Selection =
-  | { kind: "site"; pointId: string }
-  | { kind: "district"; lon: number; lat: number }
-  | null;
+/** What the right-hand sheet shows: an analysed site, or nothing. */
+type Selection = { kind: "site"; pointId: string } | null;
 
 export default function MapPage() {
   // The analysed sites are only visible when zoomed in, so the page does not wait for
@@ -56,6 +58,7 @@ export default function MapPage() {
   const [ngoOnly, setNgoOnly] = useState(false);
   const [showFinancial, setShowFinancial] = useState(true);
   const [zoomedIn, setZoomedIn] = useState(false);
+  const [view, setView] = useState<MapWindow | null>(null);
   const [mapReady, setMapReady] = useState(false);
 
   const selectedSite = selection?.kind === "site" ? selection.pointId : null;
@@ -78,10 +81,8 @@ export default function MapPage() {
           showWaterPoints={showWaterPoints}
           ngoOnly={ngoOnly}
           onSelect={(pointId) => setSelection({ kind: "site", pointId })}
-          onMapClick={(lon, lat) =>
-            setSelection({ kind: "district", lon, lat })
-          }
           onDetailChange={setZoomedIn}
+          onViewChange={setView}
           onReady={() => setMapReady(true)}
         />
       </Suspense>
@@ -96,23 +97,31 @@ export default function MapPage() {
         />
       </ErrorBoundary>
 
-      <ErrorBoundary>
-        <MapLegend
-          showActivity={showActivity}
-          onShowActivity={setShowActivity}
-          showOutcome={showOutcome}
-          onShowOutcome={setShowOutcome}
-          outcomeMode={outcomeMode}
-          onOutcomeMode={setOutcomeMode}
-          showFinancial={showFinancial}
-          onShowFinancial={setShowFinancial}
-          showWaterPoints={showWaterPoints}
-          onShowWaterPoints={setShowWaterPoints}
-          ngoOnly={ngoOnly}
-          onNgoOnly={setNgoOnly}
-          zoomedIn={zoomedIn}
-        />
-      </ErrorBoundary>
+      {/* the column at the top right: layers, and who is active here once zoomed in */}
+      <div className="absolute right-3 top-3 z-10 flex max-h-[calc(100%-1.5rem)] w-60 flex-col gap-2 overflow-y-auto">
+        <ErrorBoundary>
+          <MapLegend
+            showActivity={showActivity}
+            onShowActivity={setShowActivity}
+            showOutcome={showOutcome}
+            onShowOutcome={setShowOutcome}
+            outcomeMode={outcomeMode}
+            onOutcomeMode={setOutcomeMode}
+            showFinancial={showFinancial}
+            onShowFinancial={setShowFinancial}
+            showWaterPoints={showWaterPoints}
+            onShowWaterPoints={setShowWaterPoints}
+            ngoOnly={ngoOnly}
+            onNgoOnly={setNgoOnly}
+            zoomedIn={zoomedIn}
+          />
+        </ErrorBoundary>
+        {view && (
+          <ErrorBoundary>
+            <TopNgos view={view} sectors={sectors} />
+          </ErrorBoundary>
+        )}
+      </div>
 
       <ErrorBoundary
         resetKey={selection}
@@ -129,13 +138,6 @@ export default function MapPage() {
           <SitePanel
             pointId={selection.pointId}
             sector={sectorOf(selection.pointId)}
-            onClose={() => setSelection(null)}
-          />
-        )}
-        {selection?.kind === "district" && (
-          <DistrictPanel
-            lon={selection.lon}
-            lat={selection.lat}
             onClose={() => setSelection(null)}
           />
         )}
