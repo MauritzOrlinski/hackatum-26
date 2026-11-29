@@ -1,30 +1,25 @@
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import { useState } from "react";
-
 import { Page } from "~/components/layout/AppHeader";
+import { ImpactSummary } from "~/components/market/ImpactSummary";
 import { OrderBook } from "~/components/market/OrderBook";
 import { QuoteForm } from "~/components/market/QuoteForm";
 import { RateBreakdown } from "~/components/market/RateBreakdown";
 import { RatingBadge } from "~/components/market/RatingBadge";
 import { RepaymentCheck } from "~/components/market/RepaymentCheck";
-import { DistrictsCard } from "~/components/organisation/DistrictsCard";
-import { EstimateList } from "~/components/organisation/EstimateList";
-import { ProjectsCard } from "~/components/organisation/ProjectsCard";
-import { Badge } from "~/components/ui/Badge";
 import { Card, CardHeader } from "~/components/ui/Card";
-import { ArrowLeftIcon } from "~/components/ui/icons";
+import { ChevronDownIcon, ArrowLeftIcon } from "~/components/ui/icons";
 import { Notice, Skeleton } from "~/components/ui/Notice";
 import { Stat } from "~/components/ui/Stat";
 import {
+  type Estimate,
+  type MarketBook,
   fetchBook,
   fetchOrganisation,
-  type MarketBook,
-  type OrganisationProfile,
 } from "~/lib/api";
-import { formatNumber, formatRate, formatUsd } from "~/lib/format";
-import { countryLabel, orgTypeLabel } from "~/lib/labels";
-import { MARKET_PATH, ngoPath } from "~/lib/paths";
+import { formatRate } from "~/lib/format";
+import { MARKET_PATH } from "~/lib/paths";
 import { APP_NAME } from "~/lib/theme";
 import { useAsync } from "~/lib/useAsync";
 
@@ -32,9 +27,7 @@ export function meta() {
   return [{ title: `NGO · ${APP_NAME}` }];
 }
 
-const MAX_COUNTRIES = 6;
-
-/** One NGO in the market: its rate and quotes, then what it does and what the data says. */
+/** One NGO in the market: its rates and quotes, and what is measured of its work. */
 export default function NgoPage() {
   const [params] = useSearchParams();
   const id = params.get("id") ?? "";
@@ -62,14 +55,17 @@ export default function NgoPage() {
           <Notice>This organisation could not be loaded.</Notice>
         )}
         {state.status === "ready" &&
-          (state.data.profile ? (
-            <Profile
+          (state.data.profile || state.data.book ? (
+            <NgoView
               key={id}
-              profile={state.data.profile}
+              name={
+                state.data.book?.name ??
+                state.data.profile?.organisation.name ??
+                id
+              }
               initialBook={state.data.book}
+              estimates={state.data.profile?.estimates ?? []}
             />
-          ) : state.data.book ? (
-            <BookOnly key={id} initialBook={state.data.book} />
           ) : (
             <Notice>This organisation could not be loaded.</Notice>
           ))}
@@ -78,154 +74,26 @@ export default function NgoPage() {
   );
 }
 
-/** Rate, quote form and order book of a rated NGO. */
-function MarketSection({
-  book,
-  onQuoted,
-}: {
-  book: MarketBook;
-  onQuoted: (book: MarketBook) => void;
-}) {
-  const { market } = book;
-  return (
-    <section className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat
-          label="Market rate"
-          value={formatRate(book.market_rate_pct)}
-          note={
-            market.n_quotes
-              ? `our rate and ${market.n_quotes} ${market.n_quotes === 1 ? "quote" : "quotes"}`
-              : "no quotes yet: our rate"
-          }
-        />
-        <Stat
-          label="Our rate"
-          value={formatRate(book.model_rate_pct)}
-          note={`rating ${book.rating}, from its record`}
-        />
-        <Stat
-          label="Median quote"
-          value={
-            market.median_quote_pct === null
-              ? "–"
-              : formatRate(market.median_quote_pct)
-          }
-          note={
-            market.low_pct === null
-              ? "nobody has quoted"
-              : `from ${formatRate(market.low_pct)} to ${formatRate(market.high_pct!)}`
-          }
-        />
-        <Stat
-          label="Default risk the market implies"
-          value={`${(market.implied_default_probability * 100).toFixed(1)}%`}
-          note={`ours: ${(book.model.probability_of_default * 100).toFixed(1)}% a year`}
-        />
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader
-            title="Order book"
-            description="Each dot is one quote. Our rate counts like five quotes; the more people quote, the more the market rate follows them."
-          />
-          <div className="space-y-5 p-5">
-            <QuoteForm ngoId={book.id} onQuoted={onQuoted} />
-            <OrderBook book={book} />
-          </div>
-        </Card>
-        <Card>
-          <CardHeader title="How our rate is built" />
-          <RateBreakdown book={book} />
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader
-          title="Could it repay?"
-          description={`Stress-tests a loan at this NGO's market rate of ${formatRate(book.market_rate_pct)} and turns the result into a default rate.`}
-        />
-        <RepaymentCheck ngoId={book.id} />
-      </Card>
-    </section>
-  );
-}
-
-/** An NGO we can rate but have no activity profile for: its rate, quotes and order book. */
-function BookOnly({ initialBook }: { initialBook: MarketBook }) {
-  const [book, setBook] = useState(initialBook);
-  return (
-    <div className="space-y-8">
-      <header>
-        <h1 className="text-3xl font-semibold tracking-tight">{book.name}</h1>
-        <div className="mt-3">
-          <RatingBadge rating={book.rating} />
-        </div>
-      </header>
-      <MarketSection book={book} onQuoted={setBook} />
-    </div>
-  );
-}
-
-function Profile({
-  profile,
+function NgoView({
+  name,
   initialBook,
+  estimates,
 }: {
-  profile: OrganisationProfile;
+  name: string;
+  /** Null for an organisation that is not rated: only NGOs are. */
   initialBook: MarketBook | null;
+  estimates: Estimate[];
 }) {
   const [book, setBook] = useState(initialBook);
-  const {
-    organisation: org,
-    summary,
-    estimates,
-    projects,
-    districts,
-  } = profile;
-  const hasEstimate = estimates.some((e) => e.level !== "output");
-  const years = summary.first_year
-    ? `${summary.first_year}–${Math.min(summary.last_year!, new Date().getFullYear())}`
-    : null;
-
   return (
-    <div className="space-y-8">
-      <header>
-        <h1 className="text-3xl font-semibold tracking-tight">{org.name}</h1>
-        <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          <Badge tone={org.org_type ? "accent" : "outline"}>
-            {org.org_type ? orgTypeLabel(org.org_type) : "Type not reported"}
-          </Badge>
-          {summary.countries.slice(0, MAX_COUNTRIES).map((c) => (
-            <Badge key={c}>{countryLabel(c)}</Badge>
-          ))}
-          {summary.countries.length > MAX_COUNTRIES && (
-            <Badge>+{summary.countries.length - MAX_COUNTRIES} countries</Badge>
-          )}
-          {years && <Badge tone="outline">{years}</Badge>}
-          {book && <RatingBadge rating={book.rating} />}
-        </div>
-        {org.same_name.length > 0 && (
-          <p className="mt-3 text-xs text-muted">
-            Also listed separately as{" "}
-            {org.same_name.map((other, i) => (
-              <span key={other.id}>
-                {i > 0 && ", "}
-                <Link
-                  to={ngoPath(other.id)}
-                  className="text-accent hover:underline"
-                >
-                  {other.name} ({other.id})
-                </Link>
-              </span>
-            ))}
-            . Their records are not merged into this page.
-          </p>
-        )}
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-center gap-3">
+        <h1 className="text-3xl font-semibold tracking-tight">{name}</h1>
+        {book && <RatingBadge rating={book.rating} />}
       </header>
 
       {book ? (
-        <MarketSection book={book} onQuoted={setBook} />
+        <Rates book={book} />
       ) : (
         <Notice>
           Not rated as a borrower: only NGOs are, and this organisation is not
@@ -233,58 +101,80 @@ function Profile({
         </Notice>
       )}
 
-      <h2 className="text-xl font-semibold tracking-tight">What it does</h2>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat
-          label="Activities and projects"
-          value={formatNumber(summary.activities)}
-        />
-        <Stat label="Water points" value={formatNumber(summary.water_points)} />
-        <Stat
-          label="Districts with a located activity"
-          value={formatNumber(summary.districts)}
-        />
-        <Stat
-          label="Budget of its activities"
-          value={summary.budget_usd ? formatUsd(summary.budget_usd) : "–"}
-          note={
-            summary.budget_usd
-              ? `${summary.activities_with_budget} of ${summary.activities} report one; shared with partners`
-              : "none reported"
-          }
-        />
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        {book && (
+          <Card>
+            <CardHeader title="Quote a rate" />
+            <div className="space-y-5 p-5">
+              <QuoteForm ngoId={book.id} onQuoted={setBook} />
+              <OrderBook book={book} />
+            </div>
+          </Card>
+        )}
+        <Card>
+          <CardHeader title="Project success and impact" />
+          <ImpactSummary estimates={estimates} />
+        </Card>
       </div>
 
-      <section>
-        <h2 className="text-xl font-semibold tracking-tight">
-          What the data says
-        </h2>
-        <p className="mb-4 mt-2 max-w-3xl text-sm text-muted">
-          Counts come from registries. Estimates compare an organisation's water
-          points with other points nearby, or satellite measurements before and
-          after a start date with a comparison area. They are observational:
-          "evidence found" means the numbers differ in the right direction
-          beyond chance, not that the organisation is proven to have caused it.
-        </p>
-        {!hasEstimate && (
-          <div className="mb-4">
-            <Notice>
-              No estimate is possible for this organisation yet. That needs
-              water points with a known status and age in a district where
-              others have them too, a site with a known start date and a
-              comparison ring, or located activities in forest or energy.
-            </Notice>
-          </div>
-        )}
-        <EstimateList estimates={estimates} />
-      </section>
-
-      <ProjectsCard
-        projects={projects}
-        total={summary.activities}
-        waterPoints={summary.water_points}
-      />
-      {districts.length > 0 && <DistrictsCard districts={districts} />}
+      {book && (
+        <div className="space-y-2">
+          <Details title="How our rate is built">
+            <RateBreakdown book={book} />
+          </Details>
+          <Details title="Could it repay a loan?">
+            <RepaymentCheck ngoId={book.id} />
+          </Details>
+        </div>
+      )}
     </div>
+  );
+}
+
+/** The three numbers the page is about. */
+function Rates({ book }: { book: MarketBook }) {
+  const { market } = book;
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <Stat
+        label="Market rate"
+        value={formatRate(book.market_rate_pct)}
+        note={
+          market.n_quotes
+            ? `from our rate and ${market.n_quotes} ${market.n_quotes === 1 ? "quote" : "quotes"}`
+            : "no quotes yet"
+        }
+      />
+      <Stat label="Our rate" value={formatRate(book.model_rate_pct)} />
+      <Stat
+        label="Median quote"
+        value={
+          market.median_quote_pct === null
+            ? "–"
+            : formatRate(market.median_quote_pct)
+        }
+      />
+    </div>
+  );
+}
+
+/** A section that stays folded until asked for. */
+function Details({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <details className="group rounded-2xl border border-line bg-surface shadow-card">
+      <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-3.5 text-sm font-medium">
+        {title}
+        <span className="text-muted transition-transform group-open:rotate-180">
+          <ChevronDownIcon />
+        </span>
+      </summary>
+      <div className="border-t border-line">{children}</div>
+    </details>
   );
 }

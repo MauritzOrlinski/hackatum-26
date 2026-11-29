@@ -374,9 +374,13 @@ activities it implemented, water points, registry sites, or an entry in the NGO 
 Three quarters of them have so few records that they start at the lowest rating; funders and
 budgets are only known for aid activities, so an NGO known from water points scores nothing there.
 
-The NGO page also keeps what the organisation page showed: counted outputs, effect estimates
-with a verdict (water points against peers, sites against their comparison ring, districts
-against the country) and the list of activities.
+The NGO page is kept short: the market rate, our rate and the median quote; the quote form
+with the order book; and one card on project success and impact. That card lists the success
+rates counted in a registry (for water points, the share that had water at the last visit) and
+each impact estimate with its value and verdict (water points against peers, sites against
+their surroundings, districts against the country). How our rate is built and the repayment
+stress test are folded away below. The lists of activities and districts are no longer shown;
+`GET /organisations/{id}` still returns them.
 
 | Endpoint | Returns |
 |---|---|
