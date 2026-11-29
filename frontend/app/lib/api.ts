@@ -307,7 +307,17 @@ export interface MarketRow {
   /** Our rate corrected by the quotes. */
   market_rate_pct: number;
   n_quotes: number;
+  /** Scorecard points, 0 to 100. */
+  score: number;
+  /** Activities, sites and water points on record. */
+  activities: number;
+  districts_measured: number;
+  districts_improved: number;
 }
+
+/** The orders of the market list; see market.SORTS in the backend. */
+export type MarketSort =
+  "rate" | "rating" | "activity" | "quotes" | "impact" | "name";
 
 export interface ScoreFactor {
   factor: string;
@@ -346,27 +356,163 @@ export interface MarketBook extends MarketRow {
   };
 }
 
-export const fetchMarket = (q: string, limit: number) =>
+export const fetchMarket = (q: string, sort: MarketSort, limit: number) =>
   get<{ total: number; ngos: MarketRow[] }>(
-    `/market?${new URLSearchParams({ q, limit: String(limit) })}`,
+    `/market?${new URLSearchParams({ q, sort, limit: String(limit) })}`,
   );
 
 export const fetchBook = (id: string) =>
   get<MarketBook>(`/market/${encodeURIComponent(id)}/book`);
 
-/** Quote the yearly rate at which you would lend; returns the updated book. */
-export async function postQuote(
-  id: string,
-  ratePct: number,
-): Promise<MarketBook> {
-  const res = await fetch(`/api/market/${encodeURIComponent(id)}/quotes`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ rate_pct: ratePct }),
+/**
+ * Send a change to the backend and return its JSON answer. The session cookie travels
+ * along by itself. Fails with the backend's own message where it gives one.
+ */
+async function send<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers:
+      body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`The quote was not accepted (${res.status}).`);
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => null))?.detail;
+    throw new Error(
+      typeof detail === "string" ? detail : `Failed (${res.status}).`,
+    );
+  }
   return res.json();
 }
+
+/**
+ * Buy a position, or replace the one held: the yearly rate at which you would lend, the
+ * amount in euros and the confidence from 0 to 1. Needs an account. Returns the updated book.
+ */
+export const buyPosition = (
+  id: string,
+  ratePct: number,
+  amountEur: number,
+  confidence: number,
+) =>
+  send<MarketBook>("POST", `/market/${encodeURIComponent(id)}/quotes`, {
+    rate_pct: ratePct,
+    amount_eur: amountEur,
+    confidence,
+  });
+
+/** How many of an NGO's measured districts improved, and the verdict on it. */
+export interface ImpactCount {
+  measured: number;
+  improved: number;
+  verdict: Evidence | null;
+}
+
+/** One organisation in one district, from its first located activity there. */
+export interface Engagement {
+  district: string;
+  country: string;
+  start_year: number | null;
+  activities: number;
+  budget_usd: number | null;
+  /** Its part of the district among all organisations recorded there, 0 to 1. */
+  share: number;
+  share_method: "budget" | "activities";
+  other_orgs: number;
+  /** Against districts without any organisation; null when not measurable. */
+  result: "improved" | "no effect" | "worsened" | null;
+}
+
+/** Whether the districts an organisation worked in improved, and its share of them. */
+export interface Contribution {
+  districts: number;
+  measured: number;
+  improved: number;
+  no_effect: number;
+  worsened: number;
+  budget_usd: number | null;
+  /** Sum of its shares in improved districts. */
+  owned_improved: number;
+  median_other_orgs: number;
+  verdict: Evidence;
+  /** How often a district without any organisation counts as improved. */
+  base_rate: number;
+  /** Largest budget first, at most 50. */
+  engagements: Engagement[];
+}
+
+/** Null for an organisation without a located activity. */
+export const fetchContribution = (id: string) =>
+  get<{ contribution: Contribution | null }>(
+    `/market/${encodeURIComponent(id)}/contribution`,
+  ).then((r) => r.contribution);
+
+/** A position in the portfolio: money the account would lend to an NGO at its own rate. */
+export interface Holding extends MarketRow {
+  my_rate_pct: number;
+  /** Null for a quote from before positions had an amount. */
+  amount_eur: number | null;
+  /** 0 to 1. */
+  confidence: number | null;
+  since: string;
+  impact: ImpactCount;
+}
+
+/** An NGO the account follows, with the market rate on the day it started. */
+export interface Tracker extends MarketRow {
+  rate_at_start_pct: number;
+  since: string;
+  impact: ImpactCount;
+}
+
+/** The signed-in account and everything computed from its choices. */
+export interface Account {
+  account: { name: string };
+  portfolio: Holding[];
+  trackers: Tracker[];
+  impact: {
+    /** Per cent of districts improved where the portfolio's NGOs worked, weighted by money. */
+    score: number | null;
+    /** The score of picking blindly. */
+    base_score: number;
+    improved: number;
+    measured: number;
+    measured_ngos: number;
+    ngos: number;
+  };
+  mean_my_rate_pct: number | null;
+  mean_market_rate_pct: number | null;
+  /** What one account can have invested at a time, and what it has. */
+  budget_eur: number;
+  invested_eur: number;
+}
+
+/** Null when nobody is signed in. */
+export const fetchAccount = () =>
+  get<Account | { account: null }>("/account").then((a) =>
+    a.account ? (a as Account) : null,
+  );
+
+export const signIn = (
+  mode: "login" | "register",
+  name: string,
+  password: string,
+) => send<Account>("POST", `/account/${mode}`, { name, password });
+
+export const signOut = () => send<unknown>("POST", "/account/logout");
+
+export const setTracked = (id: string, tracked: boolean) =>
+  send<Account>(
+    tracked ? "PUT" : "DELETE",
+    `/account/trackers/${encodeURIComponent(id)}`,
+  );
+
+/** Cancel the position in an NGO; its quote leaves the market rate. */
+export const withdrawQuote = (id: string) =>
+  send<Account>("DELETE", `/account/portfolio/${encodeURIComponent(id)}`);
 
 /** What the user enters for a repayment check; an empty field is "not known". */
 export interface RepaymentInput {
@@ -399,18 +545,12 @@ export interface RepaymentCheck {
   rate_at_that_risk_pct: number | null;
 }
 
-export async function postRepaymentCheck(
-  id: string,
-  input: RepaymentInput,
-): Promise<RepaymentCheck> {
-  const res = await fetch(`/api/market/${encodeURIComponent(id)}/repayment`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-  if (!res.ok) throw new Error(`The check could not be run (${res.status}).`);
-  return res.json();
-}
+export const postRepaymentCheck = (id: string, input: RepaymentInput) =>
+  send<RepaymentCheck>(
+    "POST",
+    `/market/${encodeURIComponent(id)}/repayment`,
+    input,
+  );
 
 /** A map window as west, south, east, north. */
 export type MapWindow = [number, number, number, number];

@@ -4,10 +4,10 @@ import { Link, useSearchParams } from "react-router";
 import { Page } from "~/components/layout/AppHeader";
 import { RatingBadge } from "~/components/market/RatingBadge";
 import { Card } from "~/components/ui/Card";
-import { SearchInput } from "~/components/ui/Field";
+import { SearchInput, Select } from "~/components/ui/Field";
 import { Notice, Skeleton } from "~/components/ui/Notice";
 import { Table, Td, Th } from "~/components/ui/Table";
-import { fetchMarket } from "~/lib/api";
+import { type MarketSort, fetchMarket } from "~/lib/api";
 import { formatNumber, formatRate, plural } from "~/lib/format";
 import { ngoPath } from "~/lib/paths";
 import { APP_NAME } from "~/lib/theme";
@@ -19,30 +19,68 @@ export function meta() {
 
 const PAGE_SIZE = 50;
 
+const SORTS: [MarketSort, string][] = [
+  ["rate", "Lowest rate"],
+  ["rating", "Best rating"],
+  ["activity", "Most activity"],
+  ["impact", "Most districts improved"],
+  ["quotes", "Most quoted"],
+  ["name", "Name"],
+];
+const isSort = (value: string | null): value is MarketSort =>
+  SORTS.some(([id]) => id === value);
+
 /** Every rated NGO as a borrower: our rate, the market's rate, and how many have quoted. */
 export default function MarketPage() {
-  // The search is kept in state and mirrored to the address, so the back button
+  // Search and order are kept in state and mirrored to the address, so the back button
   // returns to the same list.
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get("q") ?? "");
+  const fromAddress = params.get("sort");
+  const [sort, setSort] = useState<MarketSort>(
+    isSort(fromAddress) ? fromAddress : "rate",
+  );
   const [limit, setLimit] = useState(PAGE_SIZE);
   const query = useDebounced(q, 200);
-  const result = useAsync(() => fetchMarket(query, limit), [query, limit], {
-    keepPrevious: true,
-  });
+  const result = useAsync(
+    () => fetchMarket(query, sort, limit),
+    [query, sort, limit],
+    { keepPrevious: true },
+  );
 
-  const search = (text: string) => {
+  const show = (text: string, order: MarketSort) => {
     setQ(text);
+    setSort(order);
     setLimit(PAGE_SIZE);
-    setParams(text ? { q: text } : {}, { replace: true });
+    setParams(
+      { ...(text && { q: text }), ...(order !== "rate" && { sort: order }) },
+      { replace: true },
+    );
   };
 
   return (
     <Page>
       <h1 className="text-3xl font-semibold tracking-tight">Market</h1>
 
-      <div className="mt-6 max-w-sm">
-        <SearchInput value={q} onChange={search} placeholder="Search NGOs" />
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        <div className="w-full max-w-sm">
+          <SearchInput
+            value={q}
+            onChange={(text) => show(text, sort)}
+            placeholder="Search NGOs"
+          />
+        </div>
+        <Select
+          label="Sort by"
+          value={sort}
+          onChange={(order) => show(q, order as MarketSort)}
+        >
+          {SORTS.map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </Select>
       </div>
 
       <Card className="mt-4">
@@ -65,6 +103,8 @@ export default function MarketPage() {
                   <Th>Rating</Th>
                   <Th align="right">Our rate</Th>
                   <Th align="right">Market rate</Th>
+                  <Th align="right">Activity</Th>
+                  <Th align="right">Districts improved</Th>
                   <Th align="right">Quotes</Th>
                 </tr>
               </thead>
@@ -87,6 +127,14 @@ export default function MarketPage() {
                     </Td>
                     <Td align="right" className="font-semibold">
                       {formatRate(ngo.market_rate_pct)}
+                    </Td>
+                    <Td align="right" className="text-muted">
+                      {formatNumber(ngo.activities)}
+                    </Td>
+                    <Td align="right" className="text-muted">
+                      {ngo.districts_measured
+                        ? `${ngo.districts_improved} of ${ngo.districts_measured}`
+                        : "–"}
                     </Td>
                     <Td align="right" className="text-muted">
                       {formatNumber(ngo.n_quotes)}

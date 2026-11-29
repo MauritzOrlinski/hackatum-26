@@ -10,6 +10,7 @@ import {
 import type { Route } from "./+types/root";
 import "./app.css";
 import { AppHeader } from "./components/layout/AppHeader";
+import { AccountProvider } from "./lib/account";
 import { APP_NAME, PAGE_LOADING_BACKGROUND } from "./lib/theme";
 
 export const links: Route.LinksFunction = () => [
@@ -62,10 +63,10 @@ export function HydrateFallback() {
 
 export default function App() {
   return (
-    <>
+    <AccountProvider>
       <AppHeader />
       <Outlet />
-    </>
+    </AccountProvider>
   );
 }
 

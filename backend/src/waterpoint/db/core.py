@@ -245,6 +245,66 @@ CREATE TABLE IF NOT EXISTS quote (
     rate_pct        DOUBLE NOT NULL,
     created_at      TIMESTAMP NOT NULL
 );
+-- Quotes made before there were accounts have no account.
+ALTER TABLE quote ADD COLUMN IF NOT EXISTS account_id TEXT;
+-- A quote of an account is a position: money it would lend at that rate, and how sure it is.
+ALTER TABLE quote ADD COLUMN IF NOT EXISTS amount_eur DOUBLE;
+ALTER TABLE quote ADD COLUMN IF NOT EXISTS confidence DOUBLE;  -- 0 to 1
+
+-- People who quote (see accounts.py). The password is stored as a salted scrypt hash, a
+-- session as the hash of the token in the visitor's cookie.
+CREATE TABLE IF NOT EXISTS account (
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,          -- as typed; unique without regard to case
+    password_hash TEXT NOT NULL,
+    created_at    TIMESTAMP NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS session (
+    token_hash TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL
+);
+
+-- NGOs an account follows without having quoted, with the market rate on the day it started.
+CREATE TABLE IF NOT EXISTS tracker (
+    account_id      TEXT NOT NULL,
+    organisation_id TEXT NOT NULL,
+    rate_pct        DOUBLE NOT NULL,
+    created_at      TIMESTAMP NOT NULL,
+    PRIMARY KEY (account_id, organisation_id)
+);
+
+-- Whether the districts an organisation worked in improved, and its share of them (see
+-- contribution.py, which fills both tables from scratch).
+CREATE TABLE IF NOT EXISTS ngo_engagement (
+    organisation_id TEXT NOT NULL,
+    region_id       TEXT NOT NULL,
+    start_year      INTEGER,           -- of its first located activity in the district
+    activities      INTEGER NOT NULL,
+    budget_usd      DOUBLE,
+    share           DOUBLE NOT NULL,   -- of the district, among all organisations recorded there
+    share_method    TEXT NOT NULL,     -- 'budget' | 'activities'
+    other_orgs      INTEGER NOT NULL,
+    change          DOUBLE,            -- night lights, before to after the start
+    result          TEXT,              -- 'improved' | 'no effect' | 'worsened'; NULL = not measurable
+    PRIMARY KEY (organisation_id, region_id)
+);
+
+CREATE TABLE IF NOT EXISTS ngo_contribution (
+    organisation_id   TEXT PRIMARY KEY,
+    districts         INTEGER NOT NULL,
+    measured          INTEGER NOT NULL,
+    improved          INTEGER NOT NULL,
+    no_effect         INTEGER NOT NULL,
+    worsened          INTEGER NOT NULL,
+    budget_usd        DOUBLE,
+    owned_improved    DOUBLE NOT NULL,   -- sum of its shares in improved districts
+    owned_measured    DOUBLE NOT NULL,
+    median_other_orgs DOUBLE NOT NULL,
+    p_value           DOUBLE,
+    verdict           TEXT NOT NULL      -- 'evidence found' | 'inconclusive' | 'no evidence'
+);
 
 CREATE TABLE IF NOT EXISTS pipeline_run (
     id          TEXT PRIMARY KEY,

@@ -2,9 +2,10 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { Page } from "~/components/layout/AppHeader";
+import { ContributionSummary } from "~/components/market/ContributionSummary";
 import { ImpactSummary } from "~/components/market/ImpactSummary";
 import { OrderBook } from "~/components/market/OrderBook";
-import { QuoteForm } from "~/components/market/QuoteForm";
+import { BuyForm } from "~/components/market/BuyForm";
 import { RateBreakdown } from "~/components/market/RateBreakdown";
 import { RatingBadge } from "~/components/market/RatingBadge";
 import { RepaymentCheck } from "~/components/market/RepaymentCheck";
@@ -12,11 +13,15 @@ import { Card, CardHeader } from "~/components/ui/Card";
 import { ChevronDownIcon, ArrowLeftIcon } from "~/components/ui/icons";
 import { Notice, Skeleton } from "~/components/ui/Notice";
 import { Stat } from "~/components/ui/Stat";
+import { useAccount } from "~/lib/account";
 import {
+  type Contribution,
   type Estimate,
   type MarketBook,
   fetchBook,
+  fetchContribution,
   fetchOrganisation,
+  setTracked,
 } from "~/lib/api";
 import { formatRate } from "~/lib/format";
 import { MARKET_PATH } from "~/lib/paths";
@@ -37,6 +42,7 @@ export default function NgoPage() {
       // only from the activity dataset have no profile
       profile: await fetchOrganisation(id).catch(() => null),
       book: await fetchBook(id).catch(() => null),
+      contribution: await fetchContribution(id).catch(() => null),
     }),
     [id],
   );
@@ -65,6 +71,7 @@ export default function NgoPage() {
               }
               initialBook={state.data.book}
               estimates={state.data.profile?.estimates ?? []}
+              contribution={state.data.contribution}
             />
           ) : (
             <Notice>This organisation could not be loaded.</Notice>
@@ -78,18 +85,23 @@ function NgoView({
   name,
   initialBook,
   estimates,
+  contribution,
 }: {
   name: string;
   /** Null for an organisation that is not rated: only NGOs are. */
   initialBook: MarketBook | null;
   estimates: Estimate[];
+  /** Null without a located activity. */
+  contribution: Contribution | null;
 }) {
   const [book, setBook] = useState(initialBook);
+  const { account } = useAccount();
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">{name}</h1>
         {book && <RatingBadge rating={book.rating} />}
+        {book && <TrackButton ngoId={book.id} />}
       </header>
 
       {book ? (
@@ -104,16 +116,26 @@ function NgoView({
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {book && (
           <Card>
-            <CardHeader title="Quote a rate" />
+            <CardHeader title={account ? "Buy" : "Quotes"} />
             <div className="space-y-5 p-5">
-              <QuoteForm ngoId={book.id} onQuoted={setBook} />
+              {/* remounted when the account arrives, so the form starts from its position */}
+              <BuyForm
+                key={String(account?.account.name)}
+                book={book}
+                onChange={setBook}
+              />
               <OrderBook book={book} />
             </div>
           </Card>
         )}
         <Card>
-          <CardHeader title="Project success and impact" />
-          <ImpactSummary estimates={estimates} />
+          <CardHeader title="Impact" />
+          <ContributionSummary contribution={contribution} />
+          {estimates.length > 0 && (
+            <div className="border-t border-line">
+              <ImpactSummary estimates={estimates} />
+            </div>
+          )}
         </Card>
       </div>
 
@@ -128,6 +150,22 @@ function NgoView({
         </div>
       )}
     </div>
+  );
+}
+
+/** Follow or stop following the NGO; only shown to a signed-in account. */
+function TrackButton({ ngoId }: { ngoId: string }) {
+  const { account, setAccount } = useAccount();
+  if (!account) return null;
+  const tracked = account.trackers.some((t) => t.id === ngoId);
+  return (
+    <button
+      type="button"
+      onClick={() => setTracked(ngoId, !tracked).then(setAccount)}
+      className="ml-auto h-9 rounded-lg border border-line bg-surface px-3 text-sm font-medium shadow-card hover:bg-canvas"
+    >
+      {tracked ? "Tracking" : "Track"}
+    </button>
   );
 }
 
