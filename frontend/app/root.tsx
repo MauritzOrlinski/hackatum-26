@@ -8,23 +8,13 @@ import {
 } from "react-router";
 
 import type { Route } from "./+types/root";
+// The font is served from this site: fetching it from Google would hand every visitor's
+// address to Google, which needs consent under German case law.
+import "@fontsource-variable/inter";
 import "./app.css";
 import { AppHeader } from "./components/layout/AppHeader";
 import { AccountProvider } from "./lib/account";
 import { APP_NAME, PAGE_LOADING_BACKGROUND } from "./lib/theme";
-
-export const links: Route.LinksFunction = () => [
-  { rel: "preconnect", href: "https://fonts.googleapis.com" },
-  {
-    rel: "preconnect",
-    href: "https://fonts.gstatic.com",
-    crossOrigin: "anonymous",
-  },
-  {
-    rel: "stylesheet",
-    href: "https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap",
-  },
-];
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (

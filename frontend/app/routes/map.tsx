@@ -1,8 +1,12 @@
-import { ALL_HEAT_INDICATORS, type HeatIndicator } from "~/components/map/indicatorOptions";
+import {
+  ALL_HEAT_INDICATORS,
+  type HeatIndicator,
+} from "~/components/map/indicatorOptions";
 import { Suspense, lazy, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import type { OutcomeMode, OutcomeScale } from "~/components/map/palette";
+import { LegalLinks } from "~/components/legal/LegalLinks";
 import { MapLegend } from "~/components/map/MapLegend";
 import { MapPlaceholder } from "~/components/map/MapPlaceholder";
 import { TopNgos } from "~/components/map/TopNgos";
@@ -51,7 +55,8 @@ export default function MapPage() {
     "energy",
     "other",
   ]);
-  const [indicators, setIndicators] = useState<HeatIndicator[]>(ALL_HEAT_INDICATORS);
+  const [indicators, setIndicators] =
+    useState<HeatIndicator[]>(ALL_HEAT_INDICATORS);
   const [orgs, setOrgs] = useState<PickedOrg[]>([]);
   const [showActivity, setShowActivity] = useState(true);
   const [showOutcome, setShowOutcome] = useState(true);
@@ -92,6 +97,8 @@ export default function MapPage() {
         />
       </Suspense>
       <MapPlaceholder gone={mapReady} />
+      {/* the map has no foot: the legal links sit in its bottom left corner */}
+      <LegalLinks className="theme-dark absolute bottom-2 left-3 z-10 text-muted" />
 
       <ErrorBoundary>
         <MapToolbar

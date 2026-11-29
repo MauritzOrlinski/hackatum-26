@@ -314,7 +314,11 @@ def heatmap_layer(
         else:
             body = heatmap.outcome_geojson(con, chosen, mode, scale, indicators=selected_indicators)
     # filters by organisation are too many to keep; everything else is compressed once
-    key = None if org else (layer, tuple(chosen) if chosen is not None else None, mode, scale, selected_indicators)
+    key = (
+        None
+        if org
+        else (layer, tuple(chosen) if chosen is not None else None, mode, scale, selected_indicators)
+    )
     return _geojson(request, body, key=key)
 
 
@@ -471,6 +475,15 @@ def account_logout(request: Request, response: Response) -> dict:
     if token:
         with db.connect() as con:
             accounts.end_session(con, token)
+    response.delete_cookie(SESSION_COOKIE)
+    return {"account": None}
+
+
+@router.delete("/account")
+def account_delete(request: Request, response: Response) -> dict:
+    """Erase the signed-in account with its positions, trackers and sessions."""
+    with db.connect() as con:
+        accounts.delete(con, _signed_in(con, request)["id"])
     response.delete_cookie(SESSION_COOKIE)
     return {"account": None}
 
