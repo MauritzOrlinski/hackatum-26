@@ -275,8 +275,8 @@ Zoomed out, the map shows two heat maps on top of each other
     add to the score here; they scale a district's own value by at most 25 % up or down
     (`heatmap.adjusted`). Averaged in as for the ranks, a country-wide gain painted every
     district of a country that had measured no change of its own. For wellbeing, night lights
-    and walking time enter on a log scale, and the wealth index stays a rank within its
-    country, because it has no meaning across borders. On this scale most of the map is
+    and walking time enter on a log scale, and the wealth index is left out, because it only
+    ranks a district within its own country. On this scale most of the map is
     faint: 90 % of the grid points score below 0.07 on change.
 - **Measured improvement** (bright orange): per district, how much each sector's measurement changed
   from 2016–20 to 2021–25, ranked among all districts of Africa and averaged over the sectors

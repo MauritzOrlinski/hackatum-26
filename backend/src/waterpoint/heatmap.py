@@ -359,16 +359,16 @@ def wellbeing_strength(con) -> dict[str, float]:
 
     Night lights and walking time enter by their size (on a log scale: a district ten times
     brighter is not ten times better off); the national indicators scale the result by
-    their level (adjusted). The
-    wealth index has no absolute meaning across countries, so it stays a rank within the
-    country, as in economic_wellbeing.
+    their level (adjusted). The wealth index is left out: it only says where a district
+    stands within its own country, and as a plain rank next to two exponential strengths it
+    decided the picture, lighting up the best-off corner of every poor country.
     """
     lights = strength({r: log1p(recent) for r, (_, recent) in _night_lights(con).items()})
     minutes = con.execute(
         "SELECT region_id, value FROM region_indicator WHERE indicator = 'health_walk_min' AND value IS NOT NULL"
     ).fetchall()
     health = strength({r: -log1p(m) for r, m in minutes})
-    local = [(1.0, lights), (1.0, health), (1.0, relative_wealth(con))]
+    local = [(1.0, lights), (1.0, health)]
     return adjusted(weighted_mean(local, []), national_strengths(_countries(con), "level"))
 
 
