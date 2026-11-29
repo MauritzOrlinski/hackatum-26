@@ -309,6 +309,10 @@ def _entry(org_id: str, features: dict, quotes: list[Quote]) -> dict:
         "model_rate_pct": model["rate_pct"],
         "market_rate_pct": market["rate_pct"],
         "n_quotes": market["n_quotes"],
+        "score": model["score"],
+        "activities": features["activities"],
+        "districts_measured": features.get("measured") or 0,
+        "districts_improved": features.get("improved") or 0,
         "model": model,
         "market": {**market, "implied_default_probability": round(implied, 4)},
     }
@@ -325,9 +329,22 @@ def entries(con, org_ids: list[str]) -> list[dict]:
     return [_row(i, features[i], quotes.get(i, [])) for i in dict.fromkeys(org_ids) if i in features]
 
 
-def listing(con, q: str = "") -> list[dict]:
-    """Every rated NGO with its two rates, lowest market rate first: the borrowers that our
-    data and the quotes together trust most. Among equal rates, the more quoted comes first."""
+# The orders the market list can be in: name -> what comes first. Ties go to the lower market
+# rate, then the name.
+SORTS = {
+    "rate": lambda r: (r["market_rate_pct"], -r["n_quotes"]),  # lowest market rate
+    "rating": lambda r: -r["score"],  # best score, so the order also holds within a rating
+    "activity": lambda r: -r["activities"],
+    "quotes": lambda r: -r["n_quotes"],
+    # most improved districts for its size: the share as the scorecard reads it
+    "impact": lambda r: -improved_share(r["districts_improved"], r["districts_measured"]),
+    "name": lambda r: r["name"].lower(),
+}
+
+
+def listing(con, q: str = "", sort: str = "rate") -> list[dict]:
+    """Every rated NGO with its two rates, in one of the SORTS. The default puts the lowest
+    market rate first: the borrowers that our data and the quotes together trust most."""
     quotes = _quotes(con)
     needle = q.strip().lower()
     rows = [
@@ -335,7 +352,7 @@ def listing(con, q: str = "") -> list[dict]:
         for org_id, f in _features(con).items()
         if needle in f["name"].lower()
     ]
-    rows.sort(key=lambda r: (r["market_rate_pct"], -r["n_quotes"], r["name"].lower()))
+    rows.sort(key=lambda r: (SORTS[sort](r), r["market_rate_pct"], r["name"].lower()))
     return rows
 
 

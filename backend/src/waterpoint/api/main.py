@@ -323,11 +323,13 @@ def site_access(point_id: str) -> dict:
 
 
 @router.get("/market")
-def market_listing(q: str = "", limit: int = Query(50, le=500), offset: int = 0) -> dict:
-    """The NGOs rated as borrowers, with our rate and the market rate, lowest market rate
-    first (see waterpoint/market.py)."""
+def market_listing(q: str = "", sort: str = "rate", limit: int = Query(50, le=500), offset: int = 0) -> dict:
+    """The NGOs rated as borrowers, with our rate and the market rate, in the order asked for
+    (market.SORTS; lowest market rate first by default)."""
+    if sort not in market.SORTS:
+        raise HTTPException(422, f"sort is one of {', '.join(market.SORTS)}")
     with db.connect(read_only=True) as con:
-        rows = market.listing(con, q)
+        rows = market.listing(con, q, sort)
     return {"total": len(rows), "assumptions": market.ASSUMPTIONS, "ngos": rows[offset : offset + limit]}
 
 

@@ -163,3 +163,20 @@ def test_an_ngo_known_only_from_water_points_can_be_quoted_too(client):
     assert book["features"] == {"name": "Well NGO", "activities": 3, "first_year": 2012, "last_year": 2019,
                                 "budget_usd": None, "countries": 1, "funders": 0, "measured": 0, "improved": 0}  # fmt: skip
     assert client.post("/market/name:well ngo/quotes", json={"rate_pct": 9}).json()["n_quotes"] == 1
+
+
+def test_market_can_be_sorted(client):
+    with db.connect() as con:
+        con.execute("INSERT INTO organisation VALUES ('NGO-2', 'A Small One', 'ngo', '21', 'test')")
+        con.execute(
+            """INSERT INTO intervention (id, sector, source, source_id, organisation_id, country,
+                                         location_precision, start_date)
+               VALUES ('s', 'water', 'iati', 's', 'NGO-2', 'UGA', 'country', DATE '2024-01-01')"""
+        )
+        con.execute("INSERT INTO intervention_org VALUES ('iati', 's', 'NGO-2', 'implementing')")
+    ids = lambda sort: [n["id"] for n in client.get(f"/market?sort={sort}").json()["ngos"]]
+    assert ids("activity") == ids("rating") == ids("rate") == ["NGO-1", "NGO-2"]
+    assert ids("name") == ["NGO-2", "NGO-1"]
+    client.post("/market/NGO-2/quotes", json={"rate_pct": 30})
+    assert ids("quotes") == ["NGO-2", "NGO-1"]
+    assert client.get("/market?sort=luck").status_code == 422

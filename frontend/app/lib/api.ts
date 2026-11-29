@@ -307,7 +307,17 @@ export interface MarketRow {
   /** Our rate corrected by the quotes. */
   market_rate_pct: number;
   n_quotes: number;
+  /** Scorecard points, 0 to 100. */
+  score: number;
+  /** Activities, sites and water points on record. */
+  activities: number;
+  districts_measured: number;
+  districts_improved: number;
 }
+
+/** The orders of the market list; see market.SORTS in the backend. */
+export type MarketSort =
+  "rate" | "rating" | "activity" | "quotes" | "impact" | "name";
 
 export interface ScoreFactor {
   factor: string;
@@ -346,9 +356,9 @@ export interface MarketBook extends MarketRow {
   };
 }
 
-export const fetchMarket = (q: string, limit: number) =>
+export const fetchMarket = (q: string, sort: MarketSort, limit: number) =>
   get<{ total: number; ngos: MarketRow[] }>(
-    `/market?${new URLSearchParams({ q, limit: String(limit) })}`,
+    `/market?${new URLSearchParams({ q, sort, limit: String(limit) })}`,
   );
 
 export const fetchBook = (id: string) =>
