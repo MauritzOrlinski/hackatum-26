@@ -21,6 +21,16 @@ the money invested, the improvements it owns (the sum of its shares in improved 
 and a verdict: is its share of improved districts higher than BASE_RATE by more than chance
 (one-sided binomial test)?
 
+Where an organisation's place of work is known precisely, the same question is asked at the
+place itself (sites, see `pipeline add-ngo-sites`): the change in night lights within 1 km of
+it, minus the same change in the ring 2 to 5 km around it. There are no analysed places
+without an NGO to compare with, so sites are compared with each other: a site "improved" if
+that difference is among the best fifth of all analysed sites, "worsened" if among the worst
+fifth. That keeps the chance rate at BASE_RATE, so a site counts like a district in the
+scores (PLACES), but it is a ranking among NGO sites, not a comparison with doing nothing.
+(Testing each site on its own, by the year-to-year variation, called 2 in 5 sites clearly
+better or worse: towns and their outskirts drift apart whoever works there.)
+
 What this cannot do: organisations choose where they work, so a district that improved may
 have improved without them; a budget share divides credit, it does not show cause; night
 lights respond weakly to water or health work; and a project in one village is judged by
@@ -46,6 +56,11 @@ ENOUGH_ENGAGEMENTS = 10  # from here on, no difference means "no evidence" rathe
 ALPHA = 0.05
 
 IMPROVED, NO_EFFECT, WORSENED = "improved", "no effect", "worsened"
+MIN_MONTHS = 6  # months of night lights a year needs at a site to count
+SAME_PLACE_DEG = 0.02  # about 2 km, the width of a site
+# How districts and sites add up to the places an organisation is judged by, as SQL over
+# ngo_contribution: every measured district and every analysed site.
+PLACES = "measured + sites AS measured, improved + sites_improved AS improved"
 
 # One row per organisation and district: the first year, the number of activities and the
 # budget. Sources: the NGO activity dataset (points, placed in a district here) and the
@@ -114,8 +129,40 @@ def verdict(measured: int, improved: int) -> tuple[float | None, str]:
     return p, impact.NONE if measured >= ENOUGH_ENGAGEMENTS else impact.INCONCLUSIVE
 
 
-def summarise(engagements: list[dict]) -> dict:
-    """One organisation's engagements added up."""
+def site_results(con) -> list[dict]:
+    """Every NGO site with night lights on both sides of its start: the change at the site
+    minus the change in its ring, and where that lies among all sites."""
+    rows = con.execute(
+        """SELECT parent_point_id, json_extract_string(meta, '$.organisation_id'), name, year(install_date),
+                  CAST(meta->>'$.lat' AS DOUBLE), CAST(meta->>'$.lon' AS DOUBLE)
+           FROM aoi WHERE kind = 'site' AND json_extract_string(meta, '$.sector') = 'ngo'
+           ORDER BY parent_point_id"""
+    ).fetchall()
+    # Places of one organisation closer than a site is wide are one place: only the first
+    # (its largest budget, by the order of the ids) is judged.
+    sites, kept = [], {}
+    for point, org, name, start_year, lat, lon in rows:
+        near = kept.setdefault(org, [])
+        if all(abs(lat - a) > SAME_PLACE_DEG or abs(lon - b) > SAME_PLACE_DEG for a, b in near):
+            near.append((lat, lon))
+            sites.append((point, org, name, start_year))
+    ids = [f"{point}-{kind}" for point, *_ in sites for kind in ("site", "control")]
+    lights = impact._yearly(con, ids, "ntl", MIN_MONTHS) if ids else {}
+    out = []
+    for point, org, name, start_year in sites:
+        at_site = window_change(lights.get(f"{point}-site", {}), start_year)
+        around = window_change(lights.get(f"{point}-control", {}), start_year)
+        if at_site is not None and around is not None:
+            out.append({"point_id": point, "organisation_id": org, "name": name, "start_year": start_year,
+                        "change": at_site - around})  # fmt: skip
+    everyone = sorted(site["change"] for site in out)
+    for site in out:
+        site["result"] = classify(site["change"], everyone)
+    return out
+
+
+def summarise(engagements: list[dict], sites: list[dict] = ()) -> dict:
+    """One organisation's engagements and sites added up. The verdict is on the districts."""
     measured = [e for e in engagements if e["result"]]
     count = {r: sum(e["result"] == r for e in measured) for r in (IMPROVED, NO_EFFECT, WORSENED)}
     p, found = verdict(len(measured), count[IMPROVED])
@@ -133,6 +180,9 @@ def summarise(engagements: list[dict]) -> dict:
         "median_other_orgs": median(e["other_orgs"] for e in engagements),
         "p_value": p,
         "verdict": found,
+        "sites": len(sites),
+        "sites_improved": sum(s["result"] == IMPROVED for s in sites),
+        "sites_worsened": sum(s["result"] == WORSENED for s in sites),
     }
 
 
@@ -178,16 +228,20 @@ def engagements(con) -> list[dict]:
 
 
 def compute(con, echo=print) -> None:
-    """Fill ngo_engagement and ngo_contribution from scratch."""
+    """Fill ngo_engagement, ngo_site and ngo_contribution from scratch."""
     rows = engagements(con)
-    con.execute("DELETE FROM ngo_engagement; DELETE FROM ngo_contribution")
+    sites = site_results(con)
+    con.execute("DELETE FROM ngo_engagement; DELETE FROM ngo_contribution; DELETE FROM ngo_site")
     if not rows:
         echo("no located activities")
         return
     by_org: dict[str, list[dict]] = {}
     for e in rows:
         by_org.setdefault(e["organisation_id"], []).append(e)
-    summaries = {org: summarise(own) for org, own in by_org.items()}
+    sites_of: dict[str, list[dict]] = {}
+    for site in sites:
+        sites_of.setdefault(site["organisation_id"], []).append(site)
+    summaries = {org: summarise(own, sites_of.get(org, [])) for org, own in by_org.items()}
 
     columns = ("organisation_id", "region_id", "start_year", "activities", "budget_usd", "share",
                "share_method", "other_orgs", "change", "result")  # fmt: skip
@@ -200,6 +254,13 @@ def compute(con, echo=print) -> None:
         f"INSERT INTO ngo_contribution (organisation_id, {', '.join(first)}) VALUES ({', '.join('?' * (len(first) + 1))})",
         [[org, *s.values()] for org, s in summaries.items()],
     )
+    if sites:
+        con.executemany(
+            f"INSERT INTO ngo_site ({', '.join(sites[0])}) VALUES ({', '.join('?' * len(sites[0]))})",
+            [list(site.values()) for site in sites if site["organisation_id"] in by_org],
+        )
+        echo(f"{len(sites)} sites of {len(sites_of)} organisations: "
+             + ", ".join(f"{sum(s['result'] == r for s in sites)} {r}" for r in (IMPROVED, NO_EFFECT, WORSENED)))  # fmt: skip
     measured = [e for e in rows if e["result"]]
     echo(f"{len(rows)} engagements of {len(by_org)} organisations, {len(measured)} measured")
     echo(f"improved: {sum(e['result'] == IMPROVED for e in measured) / max(1, len(measured)):.0%} of them "
@@ -227,8 +288,14 @@ def of_organisation(con, org_id: str) -> dict | None:
     ).fetchall()
     keys = ("district", "country", "start_year", "activities", "budget_usd", "share", "share_method",
             "other_orgs", "result")  # fmt: skip
+    site_keys = ("point_id", "name", "start_year", "change", "result")
+    sites = con.execute(
+        f"SELECT {', '.join(site_keys)} FROM ngo_site WHERE organisation_id = ? ORDER BY start_year, name",
+        [org_id],
+    ).fetchall()
     return {
         **dict(zip(names[1:], summary[1:], strict=True)),
+        "site_results": [dict(zip(site_keys, row, strict=True)) for row in sites],
         "base_rate": round(BASE_RATE, 2),
         "engagements": [dict(zip(keys, row, strict=True)) for row in listed],
     }

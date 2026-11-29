@@ -263,6 +263,21 @@ Zoomed out, the map shows two heat maps on top of each other
   so 400,000 water points do not drown out the rest. The older IATI rows in `intervention`
   are the same activities from another access point; they feed the organisation pages and
   are not counted on the map.
+- **Relative or absolute** (toggle under the orange layer's tabs): the orange layer can be
+  drawn on two scales.
+  - *Relative* (the default, described below): a district's rank among all districts. Half of
+    them are always above the median, however little changed.
+  - *Absolute*: the size of the measure itself. For a change, 0 is no improvement and the
+    value of the best twentieth of districts is full strength; in between the scale is
+    exponential (`heatmap.strength`, steepness 3), so half-way to the top shows as 18 %.
+    Sectors are weighted by how well they are measured: night lights 1, forest loss 1, water
+    0.5 (it compares different points visited in the two periods). National indicators do not
+    add to the score here; they scale a district's own value by at most 25 % up or down
+    (`heatmap.adjusted`). Averaged in as for the ranks, a country-wide gain painted every
+    district of a country that had measured no change of its own. For wellbeing, night lights
+    and walking time enter on a log scale, and the wealth index is left out, because it only
+    ranks a district within its own country. On this scale most of the map is
+    faint: 90 % of the grid points score below 0.07 on change.
 - **Measured improvement** (bright orange): per district, how much each sector's measurement changed
   from 2016–20 to 2021–25, ranked among all districts of Africa and averaged over the sectors
   measured there. Forest: yearly forest loss; energy: night lights (see below); water: share of visited
@@ -440,6 +455,46 @@ lights respond weakly to water or health work; a project in one village is judge
 whole district; the districts of one organisation in one country and year move together, so
 the test is more confident than it should be; and only 3 % of engagements have budgets for
 every organisation in the district, so nearly all shares are by number of activities.
+
+#### Sites: the same question at the place itself
+
+Where an NGO's place of work is known precisely, it also gets a site analysis like the
+water points: a 1 km disc against the ring 2 to 5 km around it.
+
+```
+uv run pipeline add-ngo-sites --per-org 3            # up to 3 places per NGO, largest budget first
+uv run pipeline compute --indicator ntl --aoi sector:ngo --workers 2   # Earth Engine, about 2.5 s per area, restartable
+uv run pipeline compute-contribution                 # judges the sites and refreshes the scores
+```
+
+Places come from aid activities and water points with coordinates of precision "point", a start
+between 2015 and 2024, and a coordinate that fewer than 25 activities share. The measure is the
+change in night lights at the site minus the change in its ring. There are no analysed places
+without an NGO, so sites are ranked against each other: the best fifth "improved", the worst
+fifth "worsened". That keeps the chance rate at 20 %, so a site counts like a district in the
+score and in the account impact score, but it is a ranking among NGO sites, not a comparison
+with doing nothing. A first version tested each site on its own against its year-to-year
+variation; it called 2 in 5 sites clearly better or worse, because towns and their outskirts
+drift apart whoever works there, and was dropped.
+
+Places of one NGO closer than about 2 km are one place: only the first is judged. On the
+current data: 1,710 places of 810 NGOs analysed (3,420 areas, about 50 minutes), 1,457 sites
+of 724 NGOs with night lights on both sides of their start and a result. On the map the sites
+appear like the energy sites, with the night-light chart.
+
+#### Carrying sites to another database
+
+A database file also holds accounts, quotes and trackers, so it must not be copied over a
+live one. A site run adds only areas and their indicator values, and those travel as two
+Parquet files (about 19 MB for the 3,420 NGO areas):
+
+```
+uv run pipeline export-sites --aoi sector:ngo --out data/transfer    # where the run was
+uv run pipeline import-sites data/transfer                           # where they should go
+```
+
+The import replaces rows with the same key, touches nothing else, and then recomputes the
+contribution tables from that database's own activities.
 
 ### Accounts, portfolio and trackers
 

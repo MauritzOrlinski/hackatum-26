@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { Link } from "react-router";
 
 import { EvidenceBadge } from "~/components/organisation/EvidenceBadge";
 import type { Contribution, Engagement } from "~/lib/api";
 import { formatNumber, formatPercent, formatUsd, plural } from "~/lib/format";
 import { countryLabel } from "~/lib/labels";
+import { sitePath } from "~/lib/paths";
 
 const SHOWN = 6;
 
@@ -86,6 +88,7 @@ export function ContributionSummary({
           </li>
         ))}
       </ul>
+      {c.sites > 0 && <Sites contribution={c} />}
       {c.districts > SHOWN && (
         <div className="flex items-center justify-between border-t border-line px-5 py-3 text-xs text-subtle">
           <span>
@@ -102,6 +105,36 @@ export function ContributionSummary({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The analysed sites: night lights at the place itself against the ring around it. */
+function Sites({ contribution: c }: { contribution: Contribution }) {
+  return (
+    <div className="border-t border-line">
+      <div className="px-5 pt-3 text-xs text-subtle">
+        {plural(c.sites, "site")} against {c.sites === 1 ? "its" : "their"}{" "}
+        surroundings · {c.sites_improved} improved, {c.sites_worsened} worsened
+      </div>
+      <ul className="divide-y divide-line text-sm">
+        {c.site_results.map((s) => (
+          <li key={s.point_id} className="flex items-center gap-3 px-5 py-2.5">
+            <Link
+              to={sitePath(s.point_id)}
+              className="min-w-0 flex-1 truncate font-medium hover:text-accent"
+            >
+              {s.name ?? "Site"}
+            </Link>
+            <span className="shrink-0 text-xs text-subtle">{s.start_year}</span>
+            <span
+              className={`shrink-0 text-xs font-medium ${RESULT_COLOR[s.result]}`}
+            >
+              {s.result}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -23,7 +23,7 @@ const SORTS: [MarketSort, string][] = [
   ["rate", "Lowest rate"],
   ["rating", "Best rating"],
   ["activity", "Most activity"],
-  ["impact", "Most districts improved"],
+  ["impact", "Most places improved"],
   ["quotes", "Most quoted"],
   ["name", "Name"],
 ];
@@ -109,7 +109,7 @@ export default function MarketPage() {
                     Activity
                   </Th>
                   <Th align="right" className={WIDE_ONLY}>
-                    Districts improved
+                    Places improved
                   </Th>
                   <Th align="right" className={WIDE_ONLY}>
                     Quotes

@@ -28,8 +28,9 @@ export const HEAT_STYLE: Record<HeatLayer, HeatStyle> = {
   outcome: {
     rgb: [255, 122, 0],
     ramp: [
+      // of the relative scale; see OUTCOME_RAMP for both
       [0, 0],
-      [0.5, 0], // improved less than the median African district: not shown
+      [0.5, 0],
       [0.75, 0.55],
       [1, 0.95],
     ],
@@ -47,6 +48,31 @@ export function heatColor(layer: HeatLayer, alpha: number): string {
 
 /** What the orange layer shows: improvement over time, or how well off a district is today. */
 export type OutcomeMode = "change" | "wellbeing";
+
+/**
+ * How the orange layer is scaled: by a district's rank among all districts, or by the size
+ * of the measure itself on an exponential scale.
+ */
+export type OutcomeScale = "relative" | "absolute";
+
+/**
+ * Opacity by heat density for the orange layer. A rank is only shown above the median; an
+ * absolute strength starts at nothing, so it is shown from the bottom.
+ */
+export const OUTCOME_RAMP: Record<OutcomeScale, [number, number][]> = {
+  relative: [
+    [0, 0],
+    [0.5, 0], // improved less than the median African district: not shown
+    [0.75, 0.55],
+    [1, 0.95],
+  ],
+  absolute: [
+    [0, 0],
+    [0.08, 0],
+    [0.3, 0.5],
+    [0.6, 0.95],
+  ],
+};
 
 /** Water points by whether water was available at the last visit. */
 export const WATER_STATUS = [

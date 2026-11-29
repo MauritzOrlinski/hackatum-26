@@ -115,6 +115,70 @@ def add_intervention_aois(sector: str, min_start_year: int | None = None) -> int
     return len(rows)
 
 
+# Precise locations of activities (aid activities and water points) that started in years with
+# night lights on both sides. A
+# coordinate named by 25 or more activities is a capital or a centroid, not a place of work.
+NGO_SITE_CANDIDATES = """
+WITH points AS (
+    SELECT organisation_id, source || ':' || activity_id AS activity, title, lat, lon, start_date, budget_usd
+    FROM ngo_activity WHERE location_precision = 'point'
+    UNION ALL
+    SELECT coalesce(io.organisation_id, l.organisation_id), l.source || ':' || l.source_id, l.title,
+           l.lat, l.lon, l.start_date, l.budget_usd
+    FROM intervention l LEFT JOIN intervention_org io
+      ON io.source = l.source AND io.source_id = l.source_id AND io.role = 'implementing'
+    WHERE l.source IN ('iati', 'wpdx') AND l.location_precision = 'point' AND l.lat IS NOT NULL
+), shared AS (
+    SELECT *, count(DISTINCT activity) OVER (PARTITION BY round(lat, 3), round(lon, 3)) AS activities_here
+    FROM points WHERE organisation_id IS NOT NULL
+), places AS (  -- one row per organisation and place, about 100 m apart or more
+    SELECT organisation_id, round(lat, 3) AS lat, round(lon, 3) AS lon, min(start_date) AS start_date,
+           max(budget_usd) AS budget_usd, any_value(title) AS title, any_value(activity) AS activity
+    FROM shared
+    WHERE activities_here < 25 AND year(start_date) BETWEEN ? AND ?
+    GROUP BY ALL
+)
+SELECT *, row_number() OVER (PARTITION BY organisation_id ORDER BY budget_usd DESC NULLS LAST, start_date, lat, lon)
+FROM places
+"""
+NGO_SITE_YEARS = (2015, 2024)  # night lights run from 2014: at least a year on each side
+
+
+def add_ngo_sites(per_org: int = 3) -> tuple[int, int]:
+    """Create a 1 km site and a 2-5 km control ring at places where NGOs worked: at most
+    `per_org` per organisation, its largest budgets first. Only NGOs of the market are taken.
+
+    The point id starts with the place's rank within its organisation ("ngo1-", "ngo2-"), so
+    that `compute --aoi sector:ngo`, which works in id order, gives every NGO its first site
+    before any gets a second. Returns (sites, organisations). Idempotent.
+    """
+    import hashlib
+
+    from waterpoint import market
+
+    db.init_db()
+    with db.connect() as con:
+        rated = market._features(con)
+        rows = [
+            r for r in con.execute(NGO_SITE_CANDIDATES, list(NGO_SITE_YEARS)).fetchall()
+            if r[0] in rated and r[-1] <= per_org
+        ]  # fmt: skip
+        for org, lat, lon, start, _budget, title, activity, rank in rows:
+            digest = hashlib.md5(f"{org}|{lat}|{lon}".encode()).hexdigest()[:10]
+            point_id = f"ngo{rank}-{digest}"
+            site, control = site_and_control(
+                lon, lat, config.SITE_RADIUS_M, config.CONTROL_INNER_M, config.CONTROL_OUTER_M
+            )
+            meta = {"lon": lon, "lat": lat, "sector": "ngo", "organisation_id": org, "activity": activity,
+                    "install_date_precision": "day"}  # fmt: skip
+            for kind, geom in (("site", site), ("control", control)):
+                db.upsert_aoi(
+                    con, id=f"{point_id}-{kind}", name=title or rated[org]["name"], kind=kind,
+                    parent_point_id=point_id, geom_wkt=geom.wkt, install_date=start, meta=meta,
+                )  # fmt: skip
+    return len(rows), len({r[0] for r in rows})
+
+
 def remove_points(point_ids: list[str]) -> int:
     """Delete the AOIs of these points and their indicator values. Caches are kept."""
     removed = 0

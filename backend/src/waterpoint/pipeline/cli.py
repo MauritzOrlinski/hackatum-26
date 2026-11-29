@@ -51,6 +51,35 @@ def add_water_points(wpdx_ids: list[str] = typer.Argument(..., help="WPDx ids, e
     typer.echo(f"added {n} water points -> {2 * n} AOIs")
 
 
+@app.command("add-ngo-sites")
+def add_ngo_sites(per_org: int = typer.Option(3, help="Places per NGO, largest budget first")) -> None:
+    """Create site and control AOIs at precise NGO activity locations (then `compute ntl --aoi sector:ngo`)."""
+    sites, orgs = run.add_ngo_sites(per_org)
+    typer.echo(f"{sites} sites of {orgs} NGOs -> {2 * sites} AOIs")
+
+
+@app.command("export-sites")
+def export_sites(
+    aoi: str = typer.Option("sector:ngo", help="Which areas: 'all', 'sector:<name>' or a point id"),
+    out: Path = typer.Option(config.DATA_DIR / "transfer", help="Folder for the two Parquet files"),
+) -> None:
+    """Write analysed sites and their indicator values to files, to carry to another database."""
+    from waterpoint.pipeline import transfer
+
+    areas, values = transfer.export(aoi, out)
+    typer.echo(f"{areas} areas and {values} values -> {out}")
+
+
+@app.command("import-sites")
+def import_sites(source: Path = typer.Argument(..., help="Folder written by export-sites")) -> None:
+    """Add exported sites to this database without touching anything else, then recompute
+    the contribution tables."""
+    from waterpoint.pipeline import transfer
+
+    areas, values = transfer.load(source, echo=typer.echo)
+    typer.echo(f"added {areas} areas and {values} values")
+
+
 @app.command("remove-points")
 def remove_points(point_ids: list[str] = typer.Argument(..., help="Point ids (seed id or WPDx id)")) -> None:
     """Remove points' AOIs and their indicator values from the database."""

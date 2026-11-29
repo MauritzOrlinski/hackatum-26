@@ -107,7 +107,9 @@ def aois(request: Request) -> Response:
                 "properties": {
                     "id": aoi_id, "name": name, "kind": kind, "parent_point_id": point_id,
                     "install_date": install_date.isoformat() if install_date else None,
-                    "lon": meta.get("lon"), "lat": meta.get("lat"), "sector": meta.get("sector", "water"),
+                    "lon": meta.get("lon"), "lat": meta.get("lat"),
+                    # an NGO site has night lights only, which is what the map shows for energy sites
+                    "sector": {"ngo": "energy"}.get(meta.get("sector"), meta.get("sector", "water")),
                 },
             })  # fmt: skip
         return json.dumps({"type": "FeatureCollection", "features": features}, separators=(",", ":"))
@@ -280,6 +282,7 @@ def heatmap_layer(
     sectors: str | None = None,
     org: list[str] = Query([]),  # noqa: B008
     mode: str = "change",
+    scale: str = "relative",
 ) -> Response:
     """Weighted grid points for the map's heat layers: `activity` or `outcome`
     (see waterpoint/heatmap.py).
@@ -290,19 +293,23 @@ def heatmap_layer(
     outcome is measured per district and cannot be limited to an organisation.
     `mode` chooses what the outcome shows: `change` (improvement over time) or `wellbeing`
     (how well off a district is today). Both include the national indicators.
+    `scale` chooses how the outcome is drawn: `relative` (rank among all districts) or
+    `absolute` (the size of the measure itself, on an exponential scale).
     """
     if layer not in ("activity", "outcome"):
         raise HTTPException(404, "layer is 'activity' or 'outcome'")
     if mode not in heatmap.MODES:
         raise HTTPException(422, f"mode is one of {', '.join(heatmap.MODES)}")
+    if scale not in heatmap.SCALES:
+        raise HTTPException(422, f"scale is one of {', '.join(heatmap.SCALES)}")
     chosen = None if sectors is None else sectors.split(",")
     with db.connect(read_only=True) as con:
         if layer == "activity":
             body = heatmap.activity_geojson(con, chosen, org)
         else:
-            body = heatmap.outcome_geojson(con, chosen, mode)
+            body = heatmap.outcome_geojson(con, chosen, mode, scale)
     # filters by organisation are too many to keep; everything else is compressed once
-    key = None if org else (layer, tuple(chosen) if chosen is not None else None, mode)
+    key = None if org else (layer, tuple(chosen) if chosen is not None else None, mode, scale)
     return _geojson(request, body, key=key)
 
 

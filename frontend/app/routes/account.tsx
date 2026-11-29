@@ -67,7 +67,7 @@ function AccountView({ account }: { account: Account }) {
           value={impact.score === null ? "–" : impact.score}
           note={
             impact.measured
-              ? `${impact.improved} of ${impact.measured} districts improved · chance ${impact.base_score}`
+              ? `${impact.improved} of ${impact.measured} places improved · chance ${impact.base_score}`
               : "no measured NGO yet"
           }
         />
@@ -151,7 +151,7 @@ function NgoTable<T extends MarketRow & { impact: ImpactCount }>({
             Market rate
           </Th>
           <Th align="right" className={WIDE_ONLY}>
-            Districts improved
+            Places improved
           </Th>
           <Th> </Th>
         </tr>

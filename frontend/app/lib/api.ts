@@ -404,7 +404,7 @@ export const buyPosition = (
     confidence,
   });
 
-/** How many of an NGO's measured districts improved, and the verdict on it. */
+/** How many of an NGO's measured places (districts, and sites with a clear result) improved. */
 export interface ImpactCount {
   measured: number;
   improved: number;
@@ -438,6 +438,19 @@ export interface Contribution {
   owned_improved: number;
   median_other_orgs: number;
   verdict: Evidence;
+  /** Analysed sites: night lights at the place against the ring around it. */
+  sites: number;
+  sites_improved: number;
+  sites_worsened: number;
+  site_results: {
+    point_id: string;
+    name: string | null;
+    start_year: number;
+    /** Change in night lights at the site minus that in its ring. */
+    change: number;
+    /** Among all analysed sites: the best fifth improved, the worst fifth worsened. */
+    result: "improved" | "no effect" | "worsened";
+  }[];
   /** How often a district without any organisation counts as improved. */
   base_rate: number;
   /** Largest budget first, at most 50. */

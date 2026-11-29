@@ -74,7 +74,8 @@ def scorecard(features: dict, today: date | None = None) -> list[dict]:
     """The factors of the score, each with what was measured and its points.
 
     The largest is a result, not a record:
-      impact         the share of its measured districts that improved (contribution.py),
+      impact         the share of its measured places (districts and analysed sites)
+                     that improved (contribution.py),
                      IMPACT_POINTS of the 100. An NGO without a measured district is read
                      as the chance rate, a third of those points: neither proven nor ruled out
     The rest are proxies read from activity records, not from accounts:
@@ -91,7 +92,7 @@ def scorecard(features: dict, today: date | None = None) -> list[dict]:
     budget = features.get("budget_usd") or 0
     measured, improved = features.get("measured") or 0, features.get("improved") or 0
     factors = [
-        ("Districts improved", f"{improved} of {measured}" if measured else "none measured", IMPACT_POINTS,
+        ("Places improved", f"{improved} of {measured}" if measured else "none measured", IMPACT_POINTS,
          _scale(improved_share(improved, measured), *IMPACT_RANGE)),
         ("Track record", f"{years} years", 15, _scale(years, 0, 15)),
         ("Activities and sites on record", str(features["activities"]), 12, _scale(log10(features["activities"]), 0.5, 2.5)),
@@ -269,7 +270,7 @@ def _features(con) -> dict[str, dict]:
         districts = {
             org: {"measured": measured, "improved": improved}
             for org, measured, improved in con.execute(
-                "SELECT organisation_id, measured, improved FROM ngo_contribution"
+                f"SELECT organisation_id, {contribution.PLACES} FROM ngo_contribution"
             ).fetchall()
         }
         return {
