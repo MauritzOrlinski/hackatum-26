@@ -6,7 +6,7 @@ import { RatingBadge } from "~/components/market/RatingBadge";
 import { Card } from "~/components/ui/Card";
 import { SearchInput, Select } from "~/components/ui/Field";
 import { Notice, Skeleton } from "~/components/ui/Notice";
-import { Table, Td, Th } from "~/components/ui/Table";
+import { Table, Td, Th, WIDE_ONLY } from "~/components/ui/Table";
 import { type MarketSort, fetchMarket } from "~/lib/api";
 import { formatNumber, formatRate, plural } from "~/lib/format";
 import { ngoPath } from "~/lib/paths";
@@ -101,11 +101,19 @@ export default function MarketPage() {
                 <tr>
                   <Th>NGO</Th>
                   <Th>Rating</Th>
-                  <Th align="right">Our rate</Th>
+                  <Th align="right" className={WIDE_ONLY}>
+                    Our rate
+                  </Th>
                   <Th align="right">Market rate</Th>
-                  <Th align="right">Activity</Th>
-                  <Th align="right">Districts improved</Th>
-                  <Th align="right">Quotes</Th>
+                  <Th align="right" className={WIDE_ONLY}>
+                    Activity
+                  </Th>
+                  <Th align="right" className={WIDE_ONLY}>
+                    Districts improved
+                  </Th>
+                  <Th align="right" className={WIDE_ONLY}>
+                    Quotes
+                  </Th>
                 </tr>
               </thead>
               <tbody>
@@ -122,21 +130,21 @@ export default function MarketPage() {
                     <Td>
                       <RatingBadge rating={ngo.rating} />
                     </Td>
-                    <Td align="right" className="text-muted">
+                    <Td align="right" className={`text-muted ${WIDE_ONLY}`}>
                       {formatRate(ngo.model_rate_pct)}
                     </Td>
                     <Td align="right" className="font-semibold">
                       {formatRate(ngo.market_rate_pct)}
                     </Td>
-                    <Td align="right" className="text-muted">
+                    <Td align="right" className={`text-muted ${WIDE_ONLY}`}>
                       {formatNumber(ngo.activities)}
                     </Td>
-                    <Td align="right" className="text-muted">
+                    <Td align="right" className={`text-muted ${WIDE_ONLY}`}>
                       {ngo.districts_measured
                         ? `${ngo.districts_improved} of ${ngo.districts_measured}`
                         : "–"}
                     </Td>
-                    <Td align="right" className="text-muted">
+                    <Td align="right" className={`text-muted ${WIDE_ONLY}`}>
                       {formatNumber(ngo.n_quotes)}
                     </Td>
                   </tr>
