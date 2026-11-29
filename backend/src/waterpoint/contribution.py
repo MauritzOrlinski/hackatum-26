@@ -180,21 +180,21 @@ def engagements(con) -> list[dict]:
 def compute(con, echo=print) -> None:
     """Fill ngo_engagement and ngo_contribution from scratch."""
     rows = engagements(con)
+    con.execute("DELETE FROM ngo_engagement; DELETE FROM ngo_contribution")
+    if not rows:
+        echo("no located activities")
+        return
     by_org: dict[str, list[dict]] = {}
     for e in rows:
         by_org.setdefault(e["organisation_id"], []).append(e)
     summaries = {org: summarise(own) for org, own in by_org.items()}
 
-    con.execute("DELETE FROM ngo_engagement; DELETE FROM ngo_contribution")
     columns = ("organisation_id", "region_id", "start_year", "activities", "budget_usd", "share",
                "share_method", "other_orgs", "change", "result")  # fmt: skip
     con.executemany(
         f"INSERT INTO ngo_engagement ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
         [[e[c] for c in columns] for e in rows],
     )
-    if not rows:
-        echo("no located activities")
-        return
     first = next(iter(summaries.values()))
     con.executemany(
         f"INSERT INTO ngo_contribution (organisation_id, {', '.join(first)}) VALUES ({', '.join('?' * (len(first) + 1))})",
@@ -202,7 +202,7 @@ def compute(con, echo=print) -> None:
     )
     measured = [e for e in rows if e["result"]]
     echo(f"{len(rows)} engagements of {len(by_org)} organisations, {len(measured)} measured")
-    echo(f"improved: {sum(e['result'] == IMPROVED for e in measured) / len(measured):.0%} of them "
+    echo(f"improved: {sum(e['result'] == IMPROVED for e in measured) / max(1, len(measured)):.0%} of them "
          f"(a district without any organisation: {BASE_RATE:.0%})")  # fmt: skip
     for kind in (impact.FOUND, impact.NONE, impact.INCONCLUSIVE):
         echo(f"  {kind}: {sum(s['verdict'] == kind for s in summaries.values())} organisations")
