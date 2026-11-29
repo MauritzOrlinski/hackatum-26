@@ -247,6 +247,9 @@ CREATE TABLE IF NOT EXISTS quote (
 );
 -- Quotes made before there were accounts have no account.
 ALTER TABLE quote ADD COLUMN IF NOT EXISTS account_id TEXT;
+-- A quote of an account is a position: money it would lend at that rate, and how sure it is.
+ALTER TABLE quote ADD COLUMN IF NOT EXISTS amount_eur DOUBLE;
+ALTER TABLE quote ADD COLUMN IF NOT EXISTS confidence DOUBLE;  -- 0 to 1
 
 -- People who quote (see accounts.py). The password is stored as a salted scrypt hash, a
 -- session as the hash of the token in the visitor's cookie.

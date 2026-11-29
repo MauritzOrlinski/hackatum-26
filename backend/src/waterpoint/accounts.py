@@ -1,8 +1,10 @@
 """Accounts: who quotes, what they follow, and what their choices add up to.
 
 An account has
-  a portfolio   the NGOs it has quoted a rate for (its latest quote per NGO counts, see
-                market.COUNTED_QUOTES), so quoting is what puts an NGO in the portfolio
+  a portfolio   its positions: per NGO the rate at which it would lend, an amount of money
+                and how sure it is. All positions together may not exceed BUDGET_EUR; nothing
+                is paid. A position weighs in the NGO's market rate by amount x confidence
+                (market.quote_weight), and cancelling it takes the quote out again
   trackers      NGOs it follows without quoting, with the market rate on the day it started
   an impact score, from the portfolio: the share of the impact estimates of its NGOs in
                 which the data found evidence (see waterpoint/impact.py). NGOs without an
@@ -24,6 +26,7 @@ from waterpoint import impact, market
 NAME = re.compile(r"[A-Za-z0-9_.-]{3,30}")
 MIN_PASSWORD = 8
 SESSION_DAYS = 30
+BUDGET_EUR = 1000  # what one account can have invested at a time
 
 
 def _now() -> datetime:
@@ -112,8 +115,23 @@ def untrack(con, account_id: str, org_id: str) -> None:
     con.execute("DELETE FROM tracker WHERE account_id = ? AND organisation_id = ?", [account_id, org_id])
 
 
+def buy(con, account_id: str, org_id: str, rate_pct: float, amount_eur: float, confidence: float) -> None:
+    """Open the account's position in an NGO, or replace the one it has. KeyError if the NGO
+    is not in the market, ValueError if the input or the budget does not allow it."""
+    if amount_eur <= 0 or not 0 < confidence <= 1:
+        raise ValueError("A position has an amount above zero and a confidence up to 100 per cent.")
+    elsewhere = con.execute(
+        "SELECT coalesce(sum(amount_eur), 0) FROM quote WHERE account_id = ? AND organisation_id <> ?",
+        [account_id, org_id],
+    ).fetchone()[0]
+    if elsewhere + amount_eur > BUDGET_EUR:
+        raise ValueError(f"Only {BUDGET_EUR - elsewhere:,.0f} of your {BUDGET_EUR:,} euros are left.")
+    market.add_quote(con, org_id, rate_pct, account_id, amount_eur, confidence)
+
+
 def withdraw(con, account_id: str, org_id: str) -> None:
-    """Take an NGO out of the portfolio: the account's quotes for it no longer exist."""
+    """Cancel the position in an NGO: the account's quote for it no longer exists, so it
+    drops out of the NGO's market rate too."""
     con.execute("DELETE FROM quote WHERE account_id = ? AND organisation_id = ?", [account_id, org_id])
 
 
@@ -144,10 +162,12 @@ def _mean(values: list[float]) -> float | None:
 def overview(con, account: dict) -> dict:
     """Everything the account's page shows: portfolio, trackers and the scores from them."""
     quoted = con.execute(
-        f"""SELECT organisation_id, rate_pct, created_at FROM ({market.COUNTED_QUOTES})
+        f"""SELECT organisation_id, rate_pct, created_at, amount_eur, confidence FROM ({market.COUNTED_QUOTES})
             WHERE account_id = ? ORDER BY created_at DESC""",
         [account["id"]],
     ).fetchall()
+    stakes = {org: {"amount_eur": amount, "confidence": sure} for org, _, _, amount, sure in quoted}
+    quoted = [row[:3] for row in quoted]
     tracked = con.execute(
         "SELECT organisation_id, rate_pct, created_at FROM tracker WHERE account_id = ? ORDER BY created_at DESC",
         [account["id"]],
@@ -166,12 +186,14 @@ def overview(con, account: dict) -> dict:
             if org in rows
         ]
 
-    portfolio = listed(quoted, "my_rate_pct")
+    portfolio = [{**h, **stakes[h["id"]]} for h in listed(quoted, "my_rate_pct")]
     return {
         "account": {"name": account["name"]},
         "portfolio": portfolio,
         "trackers": listed(tracked, "rate_at_start_pct"),
         "impact": impact_score(portfolio),
+        "budget_eur": BUDGET_EUR,
+        "invested_eur": sum(h["amount_eur"] or 0 for h in portfolio),
         "mean_my_rate_pct": _mean([h["my_rate_pct"] for h in portfolio]),
         "mean_market_rate_pct": _mean([h["market_rate_pct"] for h in portfolio]),
     }

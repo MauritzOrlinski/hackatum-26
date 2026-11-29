@@ -28,6 +28,9 @@ export function formatUsd(value: number): string {
   return `$${value.toFixed(0)}`;
 }
 
+/** A whole amount of euros: "€1,000". */
+export const formatEur = (value: number) => `€${formatNumber(value)}`;
+
 export const formatPercent = (share: number) => `${(share * 100).toFixed(0)}%`;
 
 /** A yearly interest rate given in per cent: "6.1%". */

@@ -17,7 +17,6 @@ give plausible rates, not benchmarks from data. And a quote is a statement, not 
 
 from datetime import UTC, date, datetime
 from math import log10
-from statistics import median
 
 from waterpoint import impact
 from waterpoint.funding import FinancialProfile, LoanTerms, as_dict, assess_repayment
@@ -29,6 +28,8 @@ ASSUMPTIONS = {
     "risk_free_pct": 4.5,  # placeholder for a US Treasury yield; not fetched
     "loss_given_default": 0.6,  # share of a loan lost when an NGO defaults; placeholder
     "model_weight": 5,  # our rate counts like this many quotes
+    # a position weighs amount / this x confidence: this much money at full confidence is one quote
+    "eur_per_quote": 100,
 }
 # rating -> (lowest score, probability of default per year, risk premium in percentage points).
 # Placeholders, to be replaced by default rates of comparable lenders. The score limits are
@@ -112,10 +113,33 @@ def model_rate(features: dict, today: date | None = None) -> dict:
 # --- order book ---------------------------------------------------------------
 
 
-def market_rate(model_pct: float, quotes: list[float]) -> dict:
+def weighted_median(values: list[float], weights: list[float]) -> float:
+    """The value at which half of the weight lies on either side; the mean of the two
+    neighbours when the half falls exactly between them, as in an ordinary median."""
+    pairs = sorted(zip(values, weights, strict=True))
+    half, below = sum(weights) / 2, 0.0
+    for i, (value, weight) in enumerate(pairs):
+        below += weight
+        if below > half:
+            return value
+        if below == half:
+            return (value + pairs[i + 1][0]) / 2
+    return pairs[-1][0]
+
+
+def quote_weight(amount_eur: float | None, confidence: float | None) -> float:
+    """How much a quote counts: the money behind it times how sure its account is. A quote
+    from before there were positions counts as one."""
+    if amount_eur is None or confidence is None:
+        return 1.0
+    return amount_eur / ASSUMPTIONS["eur_per_quote"] * confidence
+
+
+def market_rate(model_pct: float, quotes: list[float], weights: list[float] | None = None) -> dict:
     """Our rate corrected by the quotes.
 
-    The market's view is the median quote (one extreme quote cannot move it). Our rate
+    The market's view is the median quote (one extreme quote cannot move it), each quote
+    counted with its weight (see quote_weight; all equal when none are given). Our rate
     counts like `model_weight` quotes, so a few quotes shift the rate a little and many
     replace it. The implied probability of default is the one that would justify the
     market rate for the same rating premium; it cannot be below zero.
@@ -129,8 +153,9 @@ def market_rate(model_pct: float, quotes: list[float]) -> dict:
             "low_pct": None,
             "high_pct": None,
         }
-    mid = median(quotes)
-    blended = (weight * model_pct + len(quotes) * mid) / (weight + len(quotes))
+    weights = weights or [1.0] * len(quotes)
+    mid = weighted_median(quotes, weights)
+    blended = (weight * model_pct + sum(weights) * mid) / (weight + sum(weights))
     return {
         "rate_pct": round(blended, 2),
         "n_quotes": len(quotes),
@@ -216,23 +241,26 @@ def _features(con) -> dict[str, dict]:
 
 # The quotes that count: of an account only its latest for an NGO, so that quoting again
 # corrects a quote instead of adding weight. Quotes from before accounts all count.
-COUNTED_QUOTES = """SELECT organisation_id, rate_pct, created_at, account_id FROM quote
+COUNTED_QUOTES = """SELECT organisation_id, rate_pct, created_at, account_id, amount_eur, confidence FROM quote
     QUALIFY account_id IS NULL
          OR row_number() OVER (PARTITION BY organisation_id, account_id ORDER BY created_at DESC) = 1"""
 
 
-def _quotes(con) -> dict[str, list[float]]:
-    out: dict[str, list[float]] = {}
-    for org, rate in con.execute(
-        f"SELECT organisation_id, rate_pct FROM ({COUNTED_QUOTES}) ORDER BY created_at"
+Quote = tuple[float, float]  # rate in per cent, weight
+
+
+def _quotes(con) -> dict[str, list[Quote]]:
+    out: dict[str, list[Quote]] = {}
+    for org, rate, amount, confidence in con.execute(
+        f"SELECT organisation_id, rate_pct, amount_eur, confidence FROM ({COUNTED_QUOTES}) ORDER BY created_at"
     ).fetchall():
-        out.setdefault(org, []).append(rate)
+        out.setdefault(org, []).append((rate, quote_weight(amount, confidence)))
     return out
 
 
-def _entry(org_id: str, features: dict, quotes: list[float]) -> dict:
+def _entry(org_id: str, features: dict, quotes: list[Quote]) -> dict:
     model = model_rate(features)
-    market = market_rate(model["rate_pct"], quotes)
+    market = market_rate(model["rate_pct"], [rate for rate, _ in quotes], [weight for _, weight in quotes])
     implied = implied_default_probability(market["rate_pct"], model["risk_premium_pct"])
     return {
         "id": org_id,
@@ -246,7 +274,7 @@ def _entry(org_id: str, features: dict, quotes: list[float]) -> dict:
     }
 
 
-def _row(org_id: str, features: dict, quotes: list[float]) -> dict:
+def _row(org_id: str, features: dict, quotes: list[Quote]) -> dict:
     """An NGO as one line of a list: name, rating and the two rates."""
     return {k: v for k, v in _entry(org_id, features, quotes).items() if k not in ("model", "market")}
 
@@ -277,27 +305,43 @@ def book(con, org_id: str) -> dict | None:
     if features is None:
         return None
     quotes = con.execute(
-        f"SELECT rate_pct, created_at FROM ({COUNTED_QUOTES}) WHERE organisation_id = ? ORDER BY created_at DESC",
+        f"""SELECT rate_pct, created_at, amount_eur, confidence FROM ({COUNTED_QUOTES})
+            WHERE organisation_id = ? ORDER BY created_at DESC""",
         [org_id],
     ).fetchall()
-    entry = _entry(org_id, features, [rate for rate, _ in quotes])
+    entry = _entry(org_id, features, [(rate, quote_weight(amount, sure)) for rate, _, amount, sure in quotes])
     return {
         **entry,
         "features": features,
-        "quotes": [{"rate_pct": rate, "at": at.isoformat(timespec="seconds")} for rate, at in quotes],
+        "quotes": [
+            {
+                "rate_pct": rate,
+                "at": at.isoformat(timespec="seconds"),
+                "amount_eur": amount,
+                "confidence": sure,
+            }
+            for rate, at, amount, sure in quotes
+        ],
         "assumptions": ASSUMPTIONS,
     }
 
 
-def add_quote(con, org_id: str, rate_pct: float, account_id: str | None = None) -> None:
-    """Record that this account would lend to this NGO at `rate_pct`."""
+def add_quote(
+    con, org_id: str, rate_pct: float, account_id: str | None = None,
+    amount_eur: float | None = None, confidence: float | None = None,
+) -> None:  # fmt: skip
+    """Record that this account would lend `amount_eur` to this NGO at `rate_pct`, and how
+    sure it is (0 to 1). It replaces the account's earlier quote for the NGO."""
     if org_id not in _features(con):
         raise KeyError(org_id)
     if not 0 <= rate_pct <= MAX_QUOTE_PCT:
         raise ValueError(f"a quote is a yearly rate between 0 and {MAX_QUOTE_PCT:g} per cent")
+    if account_id is not None:
+        con.execute("DELETE FROM quote WHERE account_id = ? AND organisation_id = ?", [account_id, org_id])
     con.execute(
-        "INSERT INTO quote (organisation_id, rate_pct, created_at, account_id) VALUES (?, ?, ?, ?)",
-        [org_id, rate_pct, datetime.now(UTC).replace(tzinfo=None), account_id],
+        "INSERT INTO quote (organisation_id, rate_pct, created_at, account_id, amount_eur, confidence)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        [org_id, rate_pct, datetime.now(UTC).replace(tzinfo=None), account_id, amount_eur, confidence],
     )
 
 

@@ -41,6 +41,15 @@ def test_quotes_pull_the_rate_towards_their_median_and_may_go_below_ours():
     assert wild["median_quote_pct"] == 4.0 and wild["high_pct"] == 90.0  # one wild quote moves nothing
 
 
+def test_a_quote_counts_by_the_money_and_confidence_behind_it():
+    assert market.quote_weight(None, None) == 1  # from before positions
+    assert market.quote_weight(100, 1.0) == 1 and market.quote_weight(500, 0.5) == 2.5
+    assert market.weighted_median([4.0, 8.0], [1, 1]) == 6.0
+    assert market.weighted_median([4.0, 8.0], [1, 3]) == 8.0
+    heavy = market.market_rate(10.0, [4.0, 8.0], [5, 1])  # the heavy quote is the market's view
+    assert heavy["median_quote_pct"] == 4.0 and heavy["rate_pct"] == pytest.approx((5 * 10 + 6 * 4) / 11, abs=0.01)
+
+
 def test_implied_default_probability_follows_the_rate_and_is_never_negative():
     assert market.implied_default_probability(6.1, 1.0) == pytest.approx(0.01)
     assert market.implied_default_probability(5.0, 1.0) == 0.0

@@ -69,3 +69,20 @@ def test_sign_in_rules(client):  # noqa: F811
     other.post("/account/logout")
     assert other.get("/account").json() == {"account": None}
     assert client.get("/account").json()["account"] == {"name": "tester"}  # the other session is untouched
+
+
+def test_positions_share_one_budget_and_cancelling_takes_the_quote_out(client):  # noqa: F811
+    buy = lambda **position: client.post("/market/NGO-1/quotes", json=position)
+    assert buy(rate_pct=5, amount_eur=1001, confidence=1).status_code == 422  # over the budget
+    assert buy(rate_pct=5, amount_eur=100, confidence=0).status_code == 422
+    light = buy(rate_pct=2, amount_eur=100, confidence=0.5).json()["market_rate_pct"]
+    # the same quote with more money behind it pulls harder, and replaces the first
+    heavy = buy(rate_pct=2, amount_eur=1000, confidence=1).json()
+    assert heavy["market_rate_pct"] < light and heavy["n_quotes"] == 1
+    mine = client.get("/account").json()
+    assert (mine["invested_eur"], mine["budget_eur"]) == (1000, 1000)
+    assert mine["portfolio"][0]["amount_eur"] == 1000 and mine["portfolio"][0]["confidence"] == 1
+
+    assert client.delete("/account/portfolio/NGO-1").json()["invested_eur"] == 0
+    book = client.get("/market/NGO-1/book").json()
+    assert book["n_quotes"] == 0 and book["market_rate_pct"] == book["model_rate_pct"]

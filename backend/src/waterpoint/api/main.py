@@ -339,14 +339,20 @@ def market_book(org_id: str) -> dict:
 
 
 @router.post("/market/{org_id:path}/quotes")
-def market_quote(org_id: str, request: Request, rate_pct: float = Body(..., embed=True)) -> dict:
-    """Quote the yearly rate, in per cent, at which you would lend to this NGO: it joins your
-    portfolio, and a new quote replaces your last one. Needs an account. Returns the book with
-    the new market rate."""
+def market_quote(
+    org_id: str,
+    request: Request,
+    rate_pct: float = Body(...),
+    amount_eur: float = Body(100, gt=0),
+    confidence: float = Body(1.0, gt=0, le=1),
+) -> dict:
+    """Buy a position: the yearly rate, in per cent, at which you would lend to this NGO, how
+    much, and how sure you are (see accounts.buy). It replaces your earlier position in the
+    NGO. Needs an account. Returns the book with the new market rate."""
     with db.connect() as con:
         account = _signed_in(con, request)
         try:
-            market.add_quote(con, org_id, rate_pct, account["id"])
+            accounts.buy(con, account["id"], org_id, rate_pct, amount_eur, confidence)
         except KeyError:
             raise HTTPException(404, f"no rated NGO {org_id!r}") from None
         except ValueError as e:
@@ -466,7 +472,7 @@ def account_untrack(org_id: str, request: Request) -> dict:
 
 @router.delete("/account/portfolio/{org_id:path}")
 def account_withdraw(org_id: str, request: Request) -> dict:
-    """Take an NGO out of the portfolio by withdrawing your quote for it."""
+    """Cancel your position in an NGO; your quote leaves its market rate."""
     with db.connect() as con:
         account = _signed_in(con, request)
         accounts.withdraw(con, account["id"], org_id)

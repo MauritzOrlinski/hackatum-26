@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import { Page } from "~/components/layout/AppHeader";
 import { ImpactSummary } from "~/components/market/ImpactSummary";
 import { OrderBook } from "~/components/market/OrderBook";
-import { QuoteForm } from "~/components/market/QuoteForm";
+import { BuyForm } from "~/components/market/BuyForm";
 import { RateBreakdown } from "~/components/market/RateBreakdown";
 import { RatingBadge } from "~/components/market/RatingBadge";
 import { RepaymentCheck } from "~/components/market/RepaymentCheck";
@@ -87,6 +87,7 @@ function NgoView({
   estimates: Estimate[];
 }) {
   const [book, setBook] = useState(initialBook);
+  const { account } = useAccount();
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-center gap-3">
@@ -107,9 +108,14 @@ function NgoView({
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {book && (
           <Card>
-            <CardHeader title="Quote a rate" />
+            <CardHeader title="Buy" />
             <div className="space-y-5 p-5">
-              <QuoteForm ngoId={book.id} onQuoted={setBook} />
+              {/* remounted when the account arrives, so the form starts from its position */}
+              <BuyForm
+                key={String(account?.account.name)}
+                book={book}
+                onChange={setBook}
+              />
               <OrderBook book={book} />
             </div>
           </Card>

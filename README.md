@@ -406,9 +406,12 @@ and a password, no e-mail, so a forgotten password cannot be reset. Passwords ar
 salted scrypt hashes, a session as the hash of a random token kept in an http-only cookie
 for 30 days.
 
-- **Portfolio**: the NGOs the account has quoted. Only an account's latest quote per NGO
-  counts in the market rate, so quoting again corrects a quote instead of adding weight.
-  "Remove" withdraws the quote.
+- **Portfolio**: the account's positions. Buying one on an NGO's page states the rate at
+  which you would lend, an amount and a confidence (slider). All positions of an account
+  together are capped at EUR 1,000 (`accounts.BUDGET_EUR`); no money moves. A position counts
+  in the NGO's market rate with the weight amount / 100 x confidence, so EUR 100 at full
+  confidence is one quote and our own rate counts like five (`market.quote_weight`). Buying
+  again replaces the position; cancelling removes the quote from the market rate.
 - **Trackers**: NGOs the account follows without quoting, with the change of the market
   rate since it started.
 - **Impact score**: per cent of the impact estimates of the portfolio's NGOs in which the

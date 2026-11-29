@@ -16,7 +16,7 @@ import {
   signOut,
   withdrawQuote,
 } from "~/lib/api";
-import { formatRate, formatSigned } from "~/lib/format";
+import { formatEur, formatRate, formatSigned, plural } from "~/lib/format";
 import { ngoPath } from "~/lib/paths";
 import { APP_NAME } from "~/lib/theme";
 
@@ -72,9 +72,9 @@ function AccountView({ account }: { account: Account }) {
           }
         />
         <Stat
-          label="Portfolio"
-          value={impact.ngos}
-          note={`${impact.measured_ngos} measured`}
+          label="Invested"
+          value={formatEur(account.invested_eur)}
+          note={`of ${formatEur(account.budget_eur)} · ${plural(impact.ngos, "NGO")}`}
         />
         <Stat
           label="Your mean rate"
@@ -94,9 +94,12 @@ function AccountView({ account }: { account: Account }) {
         <CardHeader title="Portfolio" />
         <NgoTable
           rows={account.portfolio}
-          empty="Quote an NGO to add it."
-          rateLabel="Your rate"
-          rate={(h) => formatRate(h.my_rate_pct)}
+          empty="Buy a position to add it."
+          rateLabel="Your position"
+          rate={(h) =>
+            `${formatEur(h.amount_eur ?? 0)} at ${formatRate(h.my_rate_pct)}`
+          }
+          removeLabel="Cancel"
           onRemove={(id) => withdrawQuote(id).then(setAccount)}
         />
       </Card>
@@ -110,6 +113,7 @@ function AccountView({ account }: { account: Account }) {
           rate={(t) =>
             `${formatSigned(t.market_rate_pct - t.rate_at_start_pct)} pp`
           }
+          removeLabel="Remove"
           onRemove={(id) => setTracked(id, false).then(setAccount)}
         />
       </Card>
@@ -123,12 +127,14 @@ function NgoTable<T extends MarketRow & { impact: ImpactCount }>({
   empty,
   rateLabel,
   rate,
+  removeLabel,
   onRemove,
 }: {
   rows: T[];
   empty: string;
   rateLabel: string;
   rate: (row: T) => string;
+  removeLabel: string;
   onRemove: (id: string) => void;
 }) {
   if (rows.length === 0) {
@@ -177,7 +183,7 @@ function NgoTable<T extends MarketRow & { impact: ImpactCount }>({
                 onClick={() => onRemove(row.id)}
                 className="text-xs font-medium text-muted hover:text-ink"
               >
-                Remove
+                {removeLabel}
               </button>
             </Td>
           </tr>

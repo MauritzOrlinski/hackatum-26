@@ -378,10 +378,20 @@ async function send<T>(
   return res.json();
 }
 
-/** Quote the yearly rate at which you would lend; needs an account. Returns the updated book. */
-export const postQuote = (id: string, ratePct: number) =>
+/**
+ * Buy a position, or replace the one held: the yearly rate at which you would lend, the
+ * amount in euros and the confidence from 0 to 1. Needs an account. Returns the updated book.
+ */
+export const buyPosition = (
+  id: string,
+  ratePct: number,
+  amountEur: number,
+  confidence: number,
+) =>
   send<MarketBook>("POST", `/market/${encodeURIComponent(id)}/quotes`, {
     rate_pct: ratePct,
+    amount_eur: amountEur,
+    confidence,
   });
 
 /** In how many of an NGO's impact estimates the data found evidence. */
@@ -390,9 +400,13 @@ export interface ImpactCount {
   found: number;
 }
 
-/** An NGO in the portfolio: quoted by the account. */
+/** A position in the portfolio: money the account would lend to an NGO at its own rate. */
 export interface Holding extends MarketRow {
   my_rate_pct: number;
+  /** Null for a quote from before positions had an amount. */
+  amount_eur: number | null;
+  /** 0 to 1. */
+  confidence: number | null;
   since: string;
   impact: ImpactCount;
 }
@@ -417,6 +431,9 @@ export interface Account {
   };
   mean_my_rate_pct: number | null;
   mean_market_rate_pct: number | null;
+  /** What one account can have invested at a time, and what it has. */
+  budget_eur: number;
+  invested_eur: number;
 }
 
 /** Null when nobody is signed in. */
@@ -439,7 +456,7 @@ export const setTracked = (id: string, tracked: boolean) =>
     `/account/trackers/${encodeURIComponent(id)}`,
   );
 
-/** Take an NGO out of the portfolio by withdrawing the quote for it. */
+/** Cancel the position in an NGO; its quote leaves the market rate. */
 export const withdrawQuote = (id: string) =>
   send<Account>("DELETE", `/account/portfolio/${encodeURIComponent(id)}`);
 
