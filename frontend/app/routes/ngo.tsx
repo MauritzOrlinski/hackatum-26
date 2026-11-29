@@ -173,7 +173,7 @@ function TrackButton({ ngoId }: { ngoId: string }) {
 function Rates({ book }: { book: MarketBook }) {
   const { market } = book;
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div className="grid grid-cols-3 gap-2 sm:gap-3">
       <Stat
         label="Market rate"
         value={formatRate(book.market_rate_pct)}
