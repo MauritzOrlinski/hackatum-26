@@ -57,6 +57,7 @@ ALPHA = 0.05
 
 IMPROVED, NO_EFFECT, WORSENED = "improved", "no effect", "worsened"
 MIN_MONTHS = 6  # months of night lights a year needs at a site to count
+SAME_PLACE_DEG = 0.02  # about 2 km, the width of a site
 # How districts and sites add up to the places an organisation is judged by, as SQL over
 # ngo_contribution: every measured district and every analysed site.
 PLACES = "measured + sites AS measured, improved + sites_improved AS improved"
@@ -131,10 +132,20 @@ def verdict(measured: int, improved: int) -> tuple[float | None, str]:
 def site_results(con) -> list[dict]:
     """Every NGO site with night lights on both sides of its start: the change at the site
     minus the change in its ring, and where that lies among all sites."""
-    sites = con.execute(
-        """SELECT parent_point_id, json_extract_string(meta, '$.organisation_id'), name, year(install_date)
-           FROM aoi WHERE kind = 'site' AND json_extract_string(meta, '$.sector') = 'ngo'"""
+    rows = con.execute(
+        """SELECT parent_point_id, json_extract_string(meta, '$.organisation_id'), name, year(install_date),
+                  CAST(meta->>'$.lat' AS DOUBLE), CAST(meta->>'$.lon' AS DOUBLE)
+           FROM aoi WHERE kind = 'site' AND json_extract_string(meta, '$.sector') = 'ngo'
+           ORDER BY parent_point_id"""
     ).fetchall()
+    # Places of one organisation closer than a site is wide are one place: only the first
+    # (its largest budget, by the order of the ids) is judged.
+    sites, kept = [], {}
+    for point, org, name, start_year, lat, lon in rows:
+        near = kept.setdefault(org, [])
+        if all(abs(lat - a) > SAME_PLACE_DEG or abs(lon - b) > SAME_PLACE_DEG for a, b in near):
+            near.append((lat, lon))
+            sites.append((point, org, name, start_year))
     ids = [f"{point}-{kind}" for point, *_ in sites for kind in ("site", "control")]
     lights = impact._yearly(con, ids, "ntl", MIN_MONTHS) if ids else {}
     out = []
