@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "react-router";
 
 import { useAccount } from "~/lib/account";
 import {
@@ -9,7 +8,6 @@ import {
   withdrawQuote,
 } from "~/lib/api";
 import { formatEur, formatRate } from "~/lib/format";
-import { ACCOUNT_PATH } from "~/lib/paths";
 
 const field =
   "h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm tabular-nums shadow-card";
@@ -17,7 +15,7 @@ const field =
 /**
  * Buy a position in this NGO: the rate at which you would lend, how much, and how sure you
  * are. It replaces the position you have, and counts in the market rate by amount and
- * confidence. Cancelling takes it out again. Without an account, a link to sign in.
+ * confidence. Cancelling takes it out again. Shows nothing without an account.
  */
 export function BuyForm({
   book,
@@ -39,16 +37,7 @@ export function BuyForm({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  if (!account) {
-    return (
-      <Link
-        to={ACCOUNT_PATH}
-        className="inline-flex h-10 items-center rounded-lg bg-ink px-4 text-sm font-medium text-surface"
-      >
-        Sign in to buy
-      </Link>
-    );
-  }
+  if (!account) return null;
 
   // what is not tied up in other NGOs
   const available =

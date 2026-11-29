@@ -108,7 +108,7 @@ function NgoView({
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {book && (
           <Card>
-            <CardHeader title="Buy" />
+            <CardHeader title={account ? "Buy" : "Quotes"} />
             <div className="space-y-5 p-5">
               {/* remounted when the account arrives, so the form starts from its position */}
               <BuyForm
