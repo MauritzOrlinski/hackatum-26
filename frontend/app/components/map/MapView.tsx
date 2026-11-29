@@ -1,3 +1,4 @@
+import type { HeatIndicator } from "./indicatorOptions";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre 6 looks for its worker file next to its own module, which does not
@@ -22,7 +23,7 @@ import {
 } from "./siteLayers";
 import { addFinancialLayer, setFinancialVisible } from "./financialLayer";
 import { addLandLayer } from "./landLayer";
-import type { OutcomeMode, OutcomeScale } from "./palette";
+import type { OutcomeMode } from "./palette";
 import { AFRICA, AFRICA_PADDING, DETAIL_ZOOM } from "./zoom";
 import {
   addWaterPointLayers,
@@ -57,6 +58,7 @@ interface Props {
   selectedPointId: string | null;
   /** Sectors included in the heat maps. */
   sectors: MapSector[];
+  indicators: HeatIndicator[];
   /** Show only the activity and water points of these organisations; empty for everyone. */
   orgIds: string[];
   /** Start zoomed to the activity shown, not on the whole continent. */
@@ -64,7 +66,6 @@ interface Props {
   showActivity: boolean;
   showOutcome: boolean;
   outcomeMode: OutcomeMode;
-  outcomeScale: OutcomeScale;
   showFinancial: boolean;
   showWaterPoints: boolean;
   ngoOnly: boolean;
@@ -88,13 +89,13 @@ function useLatest<T>(value: T) {
 export function MapView({
   aois,
   selectedPointId,
+  indicators,
   sectors,
   orgIds,
   startAtActivity = false,
   showActivity,
   showOutcome,
   outcomeMode,
-  outcomeScale,
   showFinancial,
   showWaterPoints,
   ngoOnly,
@@ -113,7 +114,7 @@ export function MapView({
     sectors,
     orgIds,
     outcomeMode,
-    outcomeScale,
+    indicators,
   });
   const showActivityRef = useLatest(showActivity);
   const showOutcomeRef = useLatest(showOutcome);
@@ -227,13 +228,14 @@ export function MapView({
   }, [aois]);
 
   // The lists are new arrays on every render; their contents decide.
+  const indicatorKey = indicators.join(",");
   const sectorKey = sectors.join(",");
   const orgKey = orgIds.join("\n");
   useEffect(() => {
     const map = mapRef.current;
     if (map) setHeatFilter(map, filterRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sectorKey, orgKey, outcomeMode, outcomeScale]);
+  }, [sectorKey, orgKey, outcomeMode, indicatorKey]);
 
   useEffect(() => {
     const map = mapRef.current;

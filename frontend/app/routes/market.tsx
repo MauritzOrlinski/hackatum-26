@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { Page } from "~/components/layout/AppHeader";
@@ -7,11 +7,11 @@ import { Card } from "~/components/ui/Card";
 import { SearchInput, Select } from "~/components/ui/Field";
 import { Notice, Skeleton } from "~/components/ui/Notice";
 import { Table, Td, Th, WIDE_ONLY } from "~/components/ui/Table";
-import { type MarketSort, fetchMarket } from "~/lib/api";
+import { type MarketRow, type MarketSort, fetchMarket } from "~/lib/api";
 import { formatNumber, formatRate, plural } from "~/lib/format";
 import { ngoPath } from "~/lib/paths";
 import { APP_NAME } from "~/lib/theme";
-import { useAsync, useDebounced } from "~/lib/useAsync";
+import { useDebounced } from "~/lib/useAsync";
 
 export function meta() {
   return [{ title: `Market · ${APP_NAME}` }];
@@ -30,6 +30,64 @@ const SORTS: [MarketSort, string][] = [
 const isSort = (value: string | null): value is MarketSort =>
   SORTS.some(([id]) => id === value);
 
+/**
+ * The market list for a search and an order, loaded a page at a time: `more` fetches the
+ * next page and adds it to the rows. A new search or order starts again from the top.
+ */
+function useMarketList(query: string, sort: MarketSort) {
+  const [state, setState] = useState<{
+    key: string;
+    rows: MarketRow[];
+    total: number;
+    status: "loading" | "ready" | "error";
+  }>({ key: "", rows: [], total: 0, status: "loading" });
+  const [request, setRequest] = useState(0); // counts up on every `more`
+  const key = `${sort}\n${query}`;
+
+  useEffect(() => {
+    let cancelled = false;
+    setState((s) => ({ ...s, status: "loading" }));
+    // the rows on screen belong to an older search or order: start over
+    const offset = state.key === key ? state.rows.length : 0;
+    fetchMarket(query, sort, PAGE_SIZE, offset)
+      .then((page) => {
+        if (cancelled) return;
+        setState((s) => ({
+          key,
+          rows: offset === 0 ? page.ngos : [...s.rows, ...page.ngos],
+          total: page.total,
+          status: "ready",
+        }));
+      })
+      .catch(() => !cancelled && setState((s) => ({ ...s, status: "error" })));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, request]);
+
+  return { ...state, more: () => setRequest((n) => n + 1) };
+}
+
+/** An invisible line that calls `then` once, when it scrolls into view (or nearly). */
+function WhenVisible({ then }: { then: () => void }) {
+  const line = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        observer.disconnect();
+        then();
+      },
+      { rootMargin: "400px" },
+    );
+    if (line.current) observer.observe(line.current);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <div ref={line} aria-hidden="true" />;
+}
+
 /** Every rated NGO as a borrower: our rate, the market's rate, and how many have quoted. */
 export default function MarketPage() {
   // Search and order are kept in state and mirrored to the address, so the back button
@@ -40,18 +98,12 @@ export default function MarketPage() {
   const [sort, setSort] = useState<MarketSort>(
     isSort(fromAddress) ? fromAddress : "rate",
   );
-  const [limit, setLimit] = useState(PAGE_SIZE);
   const query = useDebounced(q, 200);
-  const result = useAsync(
-    () => fetchMarket(query, sort, limit),
-    [query, sort, limit],
-    { keepPrevious: true },
-  );
+  const list = useMarketList(query, sort);
 
   const show = (text: string, order: MarketSort) => {
     setQ(text);
     setSort(order);
-    setLimit(PAGE_SIZE);
     setParams(
       { ...(text && { q: text }), ...(order !== "rate" && { sort: order }) },
       { replace: true },
@@ -63,7 +115,7 @@ export default function MarketPage() {
       <h1 className="text-3xl font-semibold tracking-tight">Market</h1>
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
-        <div className="w-full max-w-sm">
+        <div className="min-w-0 flex-1 basis-64">
           <SearchInput
             value={q}
             onChange={(text) => show(text, sort)}
@@ -84,17 +136,20 @@ export default function MarketPage() {
       </div>
 
       <Card className="mt-4">
-        {result.status === "loading" && (
+        {list.status === "loading" && list.rows.length === 0 && (
           <div className="p-5">
             <Skeleton lines={8} />
           </div>
         )}
-        {result.status === "error" && (
+        {list.status === "error" && list.rows.length === 0 && (
           <div className="p-5">
             <Notice>The market could not be loaded.</Notice>
           </div>
         )}
-        {result.status === "ready" && (
+        {list.status === "ready" && list.rows.length === 0 && (
+          <p className="p-5 text-sm text-muted">No NGO matches.</p>
+        )}
+        {list.rows.length > 0 && (
           <>
             <Table>
               <thead>
@@ -117,7 +172,7 @@ export default function MarketPage() {
                 </tr>
               </thead>
               <tbody>
-                {result.data.ngos.map((ngo) => (
+                {list.rows.map((ngo) => (
                   <tr key={ngo.id} className="hover:bg-canvas">
                     <Td>
                       <Link
@@ -153,18 +208,23 @@ export default function MarketPage() {
             </Table>
             <div className="flex items-center justify-between px-5 py-3 text-xs text-subtle">
               <span>
-                {result.data.ngos.length} of {plural(result.data.total, "NGO")}
+                {list.rows.length} of {plural(list.total, "NGO")}
               </span>
-              {result.data.ngos.length < result.data.total && (
+              {list.status === "loading" && <span>Loading…</span>}
+              {list.status === "error" && (
                 <button
                   type="button"
-                  onClick={() => setLimit(limit + PAGE_SIZE)}
+                  onClick={list.more}
                   className="font-medium text-accent hover:underline"
                 >
-                  Show more
+                  Could not load more. Try again
                 </button>
               )}
             </div>
+            {/* reaching this line while scrolling loads the next page */}
+            {list.rows.length < list.total && (
+              <WhenVisible key={list.rows.length} then={list.more} />
+            )}
           </>
         )}
       </Card>

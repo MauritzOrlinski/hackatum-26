@@ -36,7 +36,7 @@ def test_national_indicators_adjust_wellbeing_with_a_quarter_weight_and_never_cr
     monkeypatch.setattr(heatmap, "health_access", lambda con: {})
     monkeypatch.setattr(heatmap, "relative_wealth", lambda con: {})
     monkeypatch.setattr(heatmap, "_countries", lambda con: {})
-    monkeypatch.setattr(heatmap, "national_ranks", lambda countries, kind: [{"a": 0, "b": 1, "no_local": 1}])
+    monkeypatch.setattr(heatmap, "national_ranks", lambda countries, kind, **kwargs: [{"a": 0, "b": 1, "no_local": 1}])
     # a: (0.6 + 0.25 * 0) / 1.25 = 0.48, b: (0.5 + 0.25 * 1) / 1.25 = 0.60, c: 0.40 (no national figure)
     assert heatmap.economic_wellbeing(None) == {"a": .5, "b": 1, "c": 0}
 

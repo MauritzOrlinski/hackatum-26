@@ -282,7 +282,7 @@ def heatmap_layer(
     sectors: str | None = None,
     org: list[str] = Query([]),  # noqa: B008
     mode: str = "change",
-    scale: str = "relative",
+    indicators: str | None = None,
 ) -> Response:
     """Weighted grid points for the map's heat layers: `activity` or `outcome`
     (see waterpoint/heatmap.py).
@@ -293,23 +293,23 @@ def heatmap_layer(
     outcome is measured per district and cannot be limited to an organisation.
     `mode` chooses what the outcome shows: `change` (improvement over time) or `wellbeing`
     (how well off a district is today). Both include the national indicators.
-    `scale` chooses how the outcome is drawn: `relative` (rank among all districts) or
-    `absolute` (the size of the measure itself, on an exponential scale).
+    `indicators` selects comma-separated outcome indicators (default: all; empty: none).
     """
     if layer not in ("activity", "outcome"):
         raise HTTPException(404, "layer is 'activity' or 'outcome'")
     if mode not in heatmap.MODES:
         raise HTTPException(422, f"mode is one of {', '.join(heatmap.MODES)}")
-    if scale not in heatmap.SCALES:
-        raise HTTPException(422, f"scale is one of {', '.join(heatmap.SCALES)}")
+    selected_indicators = None if indicators is None else tuple(filter(None, indicators.split(",")))
+    if selected_indicators is not None and set(selected_indicators) - set(heatmap.INDICATORS):
+        raise HTTPException(422, f"indicators must be among {', '.join(heatmap.INDICATORS)}")
     chosen = None if sectors is None else sectors.split(",")
     with db.connect(read_only=True) as con:
         if layer == "activity":
             body = heatmap.activity_geojson(con, chosen, org)
         else:
-            body = heatmap.outcome_geojson(con, chosen, mode, scale)
+            body = heatmap.outcome_geojson(con, chosen, mode, indicators=selected_indicators)
     # filters by organisation are too many to keep; everything else is compressed once
-    key = None if org else (layer, tuple(chosen) if chosen is not None else None, mode, scale)
+    key = None if org else (layer, tuple(chosen) if chosen is not None else None, mode, selected_indicators)
     return _geojson(request, body, key=key)
 
 

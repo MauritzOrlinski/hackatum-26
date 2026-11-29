@@ -1,3 +1,4 @@
+import type { HeatIndicator } from "./indicatorOptions";
 // The two heat maps, drawn on top of each other on the dark map: where the
 // activity is (blue) and where measured outcomes improved most (bright orange). Where both are strong the two
 // blue is drawn over the orange. The backend sends weighted points on a regular grid
@@ -11,9 +12,7 @@ import type { MapSector } from "~/lib/api";
 import {
   HEAT_STYLE,
   type HeatLayer,
-  OUTCOME_RAMP,
   type OutcomeMode,
-  type OutcomeScale,
   heatColor,
 } from "./palette";
 import { DETAIL_FULL_ZOOM, DETAIL_ZOOM, EMPTY } from "./zoom";
@@ -27,10 +26,10 @@ const ORG_BOOST = 4;
 
 export interface HeatFilter {
   sectors: MapSector[];
+  indicators: HeatIndicator[];
   /** Organisation ids; empty for everyone. Applies to the activity only. */
   orgIds: string[];
   outcomeMode: OutcomeMode;
-  outcomeScale: OutcomeScale;
 }
 
 function dataUrl(layer: HeatLayer, filter: HeatFilter): string {
@@ -39,7 +38,7 @@ function dataUrl(layer: HeatLayer, filter: HeatFilter): string {
     for (const id of filter.orgIds) params.append("org", id);
   else {
     params.set("mode", filter.outcomeMode);
-    params.set("scale", filter.outcomeScale);
+    params.set("indicators", filter.indicators.join(","));
   }
   return `/api/heatmap/${layer}?${params}`;
 }
@@ -131,12 +130,7 @@ export function addHeatLayers(
             MAX_ZOOM,
             style.radiusAtZoom0 * 2 ** MAX_ZOOM,
           ],
-          "heatmap-color": colorRamp(
-            layer,
-            layer === "outcome"
-              ? OUTCOME_RAMP[filter.outcomeScale]
-              : style.ramp,
-          ),
+          "heatmap-color": colorRamp(layer, style.ramp),
           // fade out while the single sites and water points fade in
           "heatmap-opacity": [
             "interpolate",
@@ -155,15 +149,10 @@ export function addHeatLayers(
   show(map, filter, data);
 }
 
-/** Reload both heat maps for another choice of sectors, organisations, mode or scale. */
+/** Reload both heat maps for another choice of sectors, organisations, indicators or mode. */
 export function setHeatFilter(map: maplibregl.Map, filter: HeatFilter) {
   if (!map.getLayer(layerId("activity"))) return; // the map has not loaded yet
   show(map, filter);
-  map.setPaintProperty(
-    layerId("outcome"),
-    "heatmap-color",
-    colorRamp("outcome", OUTCOME_RAMP[filter.outcomeScale]),
-  );
   // A few organisations leave scattered cells that would hardly show at all.
   map.setPaintProperty(
     layerId("activity"),

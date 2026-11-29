@@ -7,6 +7,10 @@ const HEIGHT = 96;
 const PAD = 16;
 const AXIS_Y = 58;
 const MAX_LISTED = 8;
+/** Room a marker's label needs, in the chart's own units. */
+const LABEL_WIDTH = 44;
+/** Gap between a marker's line and its label when the label stands beside it. */
+const LABEL_GAP = 3;
 
 /** The quotes on a rate axis, with our rate and the market rate marked. */
 export function OrderBook({ book }: { book: MarketBook }) {
@@ -17,6 +21,11 @@ export function OrderBook({ book }: { book: MarketBook }) {
   const x = (rate: number) =>
     PAD + ((rate - low) / (high - low)) * (WIDTH - 2 * PAD);
   const ticks = [low, (low + high) / 2, high];
+  // Without quotes the two rates are the same, and with few they are close. The lines stay
+  // at their rates and may cover each other; the labels then stand to either side.
+  const close =
+    Math.abs(x(book.model_rate_pct) - x(book.market_rate_pct)) < LABEL_WIDTH;
+  const oursLeft = book.model_rate_pct <= book.market_rate_pct;
 
   return (
     <div>
@@ -53,8 +62,18 @@ export function OrderBook({ book }: { book: MarketBook }) {
             />
           );
         })}
-        <Marker x={x(book.model_rate_pct)} color={CONTROL_COLOR} label="Ours" />
-        <Marker x={x(book.market_rate_pct)} color={SITE_COLOR} label="Market" />
+        <Marker
+          x={x(book.model_rate_pct)}
+          color={CONTROL_COLOR}
+          label="Ours"
+          side={close ? (oursLeft ? "left" : "right") : "middle"}
+        />
+        <Marker
+          x={x(book.market_rate_pct)}
+          color={SITE_COLOR}
+          label="Market"
+          side={close ? (oursLeft ? "right" : "left") : "middle"}
+        />
       </svg>
 
       {book.quotes.length === 0 ? (
@@ -88,11 +107,17 @@ function Marker({
   x,
   color,
   label,
+  side,
 }: {
   x: number;
   color: string;
   label: string;
+  /** Where the label stands: centred over the line, or to one side of it. */
+  side: "left" | "middle" | "right";
 }) {
+  const shift = side === "left" ? -LABEL_GAP : side === "right" ? LABEL_GAP : 0;
+  const anchor =
+    side === "left" ? "end" : side === "right" ? "start" : "middle";
   return (
     <g>
       <line
@@ -104,9 +129,9 @@ function Marker({
         strokeWidth={2}
       />
       <text
-        x={x}
+        x={x + shift}
         y={10}
-        textAnchor="middle"
+        textAnchor={anchor}
         fontSize="11"
         fontWeight="600"
         fill={color}
