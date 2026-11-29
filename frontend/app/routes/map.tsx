@@ -1,8 +1,11 @@
-import { ALL_HEAT_INDICATORS, type HeatIndicator } from "~/components/map/indicatorOptions";
+import {
+  ALL_HEAT_INDICATORS,
+  type HeatIndicator,
+} from "~/components/map/indicatorOptions";
 import { Suspense, lazy, useState } from "react";
 import { useSearchParams } from "react-router";
 
-import type { OutcomeMode, OutcomeScale } from "~/components/map/palette";
+import type { OutcomeMode } from "~/components/map/palette";
 import { MapLegend } from "~/components/map/MapLegend";
 import { MapPlaceholder } from "~/components/map/MapPlaceholder";
 import { TopNgos } from "~/components/map/TopNgos";
@@ -51,12 +54,12 @@ export default function MapPage() {
     "energy",
     "other",
   ]);
-  const [indicators, setIndicators] = useState<HeatIndicator[]>(ALL_HEAT_INDICATORS);
+  const [indicators, setIndicators] =
+    useState<HeatIndicator[]>(ALL_HEAT_INDICATORS);
   const [orgs, setOrgs] = useState<PickedOrg[]>([]);
   const [showActivity, setShowActivity] = useState(true);
   const [showOutcome, setShowOutcome] = useState(true);
   const [outcomeMode, setOutcomeMode] = useState<OutcomeMode>("change");
-  const [outcomeScale, setOutcomeScale] = useState<OutcomeScale>("relative");
   const [showWaterPoints, setShowWaterPoints] = useState(true);
   const [ngoOnly, setNgoOnly] = useState(false);
   const [showFinancial, setShowFinancial] = useState(true);
@@ -81,7 +84,6 @@ export default function MapPage() {
           showActivity={showActivity}
           showOutcome={showOutcome}
           outcomeMode={outcomeMode}
-          outcomeScale={outcomeScale}
           showFinancial={showFinancial}
           showWaterPoints={showWaterPoints}
           ngoOnly={ngoOnly}
@@ -115,8 +117,6 @@ export default function MapPage() {
             onShowOutcome={setShowOutcome}
             outcomeMode={outcomeMode}
             onOutcomeMode={setOutcomeMode}
-            outcomeScale={outcomeScale}
-            onOutcomeScale={setOutcomeScale}
             showFinancial={showFinancial}
             onShowFinancial={setShowFinancial}
             showWaterPoints={showWaterPoints}
