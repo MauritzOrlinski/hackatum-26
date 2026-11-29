@@ -51,6 +51,13 @@ def add_water_points(wpdx_ids: list[str] = typer.Argument(..., help="WPDx ids, e
     typer.echo(f"added {n} water points -> {2 * n} AOIs")
 
 
+@app.command("add-ngo-sites")
+def add_ngo_sites(per_org: int = typer.Option(3, help="Places per NGO, largest budget first")) -> None:
+    """Create site and control AOIs at precise NGO activity locations (then `compute ntl --aoi sector:ngo`)."""
+    sites, orgs = run.add_ngo_sites(per_org)
+    typer.echo(f"{sites} sites of {orgs} NGOs -> {2 * sites} AOIs")
+
+
 @app.command("remove-points")
 def remove_points(point_ids: list[str] = typer.Argument(..., help="Point ids (seed id or WPDx id)")) -> None:
     """Remove points' AOIs and their indicator values from the database."""

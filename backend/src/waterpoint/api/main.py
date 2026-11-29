@@ -107,7 +107,9 @@ def aois(request: Request) -> Response:
                 "properties": {
                     "id": aoi_id, "name": name, "kind": kind, "parent_point_id": point_id,
                     "install_date": install_date.isoformat() if install_date else None,
-                    "lon": meta.get("lon"), "lat": meta.get("lat"), "sector": meta.get("sector", "water"),
+                    "lon": meta.get("lon"), "lat": meta.get("lat"),
+                    # an NGO site has night lights only, which is what the map shows for energy sites
+                    "sector": {"ngo": "energy"}.get(meta.get("sector"), meta.get("sector", "water")),
                 },
             })  # fmt: skip
         return json.dumps({"type": "FeatureCollection", "features": features}, separators=(",", ":"))

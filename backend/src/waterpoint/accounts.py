@@ -139,7 +139,7 @@ def impact_of(con, org_id: str) -> dict:
     """How many of an NGO's measured districts improved, and the verdict on it (see
     contribution.py). All zero for an NGO without a located activity."""
     row = con.execute(
-        "SELECT measured, improved, verdict FROM ngo_contribution WHERE organisation_id = ?", [org_id]
+        f"SELECT {contribution.PLACES}, verdict FROM ngo_contribution WHERE organisation_id = ?", [org_id]
     ).fetchone()
     return dict(zip(("measured", "improved", "verdict"), row or (0, 0, None), strict=True))
 
