@@ -6,7 +6,7 @@ import { RatingBadge } from "~/components/market/RatingBadge";
 import { Card, CardHeader } from "~/components/ui/Card";
 import { Skeleton } from "~/components/ui/Notice";
 import { Stat } from "~/components/ui/Stat";
-import { Table, Td, Th } from "~/components/ui/Table";
+import { Table, Td, Th, WIDE_ONLY } from "~/components/ui/Table";
 import { useAccount } from "~/lib/account";
 import {
   type Account,
@@ -61,7 +61,7 @@ function AccountView({ account }: { account: Account }) {
         </button>
       </header>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         <Stat
           label="Impact score"
           value={impact.score === null ? "–" : impact.score}
@@ -145,10 +145,14 @@ function NgoTable<T extends MarketRow & { impact: ImpactCount }>({
       <thead>
         <tr>
           <Th>NGO</Th>
-          <Th>Rating</Th>
+          <Th className={WIDE_ONLY}>Rating</Th>
           <Th align="right">{rateLabel}</Th>
-          <Th align="right">Market rate</Th>
-          <Th align="right">Places improved</Th>
+          <Th align="right" className={WIDE_ONLY}>
+            Market rate
+          </Th>
+          <Th align="right" className={WIDE_ONLY}>
+            Places improved
+          </Th>
           <Th> </Th>
         </tr>
       </thead>
@@ -163,16 +167,16 @@ function NgoTable<T extends MarketRow & { impact: ImpactCount }>({
                 {row.name}
               </Link>
             </Td>
-            <Td>
+            <Td className={WIDE_ONLY}>
               <RatingBadge rating={row.rating} />
             </Td>
             <Td align="right" className="font-semibold">
               {rate(row)}
             </Td>
-            <Td align="right" className="text-muted">
+            <Td align="right" className={`text-muted ${WIDE_ONLY}`}>
               {formatRate(row.market_rate_pct)}
             </Td>
-            <Td align="right" className="text-muted">
+            <Td align="right" className={`text-muted ${WIDE_ONLY}`}>
               {row.impact.measured
                 ? `${row.impact.improved} of ${row.impact.measured}`
                 : "–"}

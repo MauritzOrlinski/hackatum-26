@@ -99,8 +99,9 @@ export default function MapPage() {
         />
       </ErrorBoundary>
 
-      {/* the column at the top right: layers, and who is active here once zoomed in */}
-      <div className="absolute right-3 top-3 z-10 flex max-h-[calc(100%-1.5rem)] w-60 flex-col gap-2 overflow-y-auto">
+      {/* the column at the top right: layers, and who is active here once zoomed in.
+          On a phone it sits below the search bar, which takes the whole width there. */}
+      <div className="absolute right-3 top-[4.5rem] z-10 flex max-h-[calc(100%-5.25rem)] w-56 flex-col gap-2 overflow-y-auto sm:top-3 sm:max-h-[calc(100%-1.5rem)] sm:w-60">
         <ErrorBoundary>
           <MapLegend
             showActivity={showActivity}

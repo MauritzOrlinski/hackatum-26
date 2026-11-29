@@ -75,7 +75,10 @@ export function MapLegend({
   onNgoOnly,
   zoomedIn,
 }: Props) {
-  const [open, setOpen] = useState(true);
+  // folded at first on a phone, where it would cover a third of the map
+  const [open, setOpen] = useState(
+    () => window.matchMedia("(min-width: 640px)").matches,
+  );
   return (
     <div className="theme-dark rounded-2xl border border-line bg-surface/95 text-xs shadow-float backdrop-blur">
       <button
