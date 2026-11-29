@@ -411,3 +411,21 @@ export async function postRepaymentCheck(
   if (!res.ok) throw new Error(`The check could not be run (${res.status}).`);
   return res.json();
 }
+
+/** A map window as west, south, east, north. */
+export type MapWindow = [number, number, number, number];
+
+/** An NGO with located activity inside a map window. */
+export interface TopNgo {
+  id: string;
+  name: string;
+  /** Activities, sites and water points on record in the window. */
+  activities: number;
+  /** How many of those are water points. */
+  water_points: number;
+}
+
+export const fetchTopNgos = (view: MapWindow, sectors: MapSector[]) =>
+  get<{ ngos: TopNgo[] }>(
+    `/top-ngos?${new URLSearchParams({ bbox: view.join(","), sectors: sectors.join(",") })}`,
+  );

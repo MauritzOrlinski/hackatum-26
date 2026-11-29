@@ -152,7 +152,10 @@ district's outcome between the organisations with located activities there: by
 reported budget when all of them report one, otherwise equally. It is a sharing
 rule, not attribution.
 
-In the app, clicking a site shows the charts of its sector.
+In the app, clicking a site shows the charts of its sector. Once zoomed in (zoom 8 and closer), a card under
+the layers panel lists the NGOs with the most activity on record in the part of the map on
+screen, each linked to its page in the market. It counts records in view (activities, sites,
+water points); that says who is present, not who is largest or most effective.
 
 What was found while collecting this, including the limits of tracing
 activities to organisations, is in [docs/overnight-report.md](docs/overnight-report.md).
@@ -243,6 +246,7 @@ The Vite dev server proxies `/api/*` to the backend.
 | `GET /aois/{id}/timeseries?indicator=ndvi_dry\|ntl` | site and control series plus `install_date`; `id` may be a point, site or control id |
 | `GET /water-points?bbox=&org=` | WPDx points as slim GeoJSON (id, `status_id`, `install_year`); `bbox` (west,south,east,north) limits them to a map window, `org` (repeatable) to organisations |
 | `GET /heatmap/activity?sectors=&org=`, `GET /heatmap/outcome?sectors=` | weighted grid points for the map's two heat maps; `sectors` is a comma-separated choice of water, forest, energy and (activity only) other, `org` (repeatable) limits the activity to organisations |
+| `GET /top-ngos?bbox=&sectors=` | the NGOs with the most located activity in a map window (west,south,east,north) |
 | `GET /regions/at?lon=&lat=` | the district at a point: yearly indicators and organisations with shares |
 | `GET /water-points/{wpdx_id}` | details of one water point (URL-encode the `+` in the id) |
 | `GET /organisations?q=&sector=&country=&org_type=&measured=` | organisation directory, largest first |

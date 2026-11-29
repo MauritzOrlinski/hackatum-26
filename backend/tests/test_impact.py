@@ -249,3 +249,44 @@ def test_wellbeing_averages_the_parts_a_district_has(monkeypatch):
     monkeypatch.setattr(heatmap, "national_ranks", lambda countries, kind: [])
     # means: a 0.5, b 0.0, c 0.4; ranked again among the three
     assert heatmap.economic_wellbeing(None) == {"a": 1.0, "b": 0.0, "c": 0.5}
+
+
+def test_top_ngos_counts_located_activity_of_ngos_inside_the_window(tmp_path, monkeypatch):
+    from waterpoint import heatmap
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "test.duckdb")
+    db.init_db()
+    with db.connect() as con:
+        for org, name, kind in (("W", "Well NGO", "ngo"), ("G", "A Ministry", "government")):
+            con.execute(
+                "INSERT INTO organisation (id, name, org_type, source) VALUES (?, ?, ?, 'test')",
+                [org, name, kind],
+            )
+        points = [
+            ("W", 33.0, 1.0),
+            ("W", 33.1, 1.1),
+            ("W", 40.0, 9.0),
+            ("G", 33.0, 1.0),
+        ]  # one of W's is far away
+        for i, (org, lon, lat) in enumerate(points):
+            con.execute(
+                """INSERT INTO intervention (id, sector, source, source_id, organisation_id, country, lat, lon,
+                                             location_precision)
+                   VALUES (?, 'water', 'wpdx', ?, ?, 'UGA', ?, ?, 'point')""",
+                [f"p{i}", f"p{i}", org, lat, lon],
+            )
+        activity = (
+            "INSERT INTO ngo_activity (activity_id, source, map_key, organisation_id, org_name, org_type,"
+            " sector, lat, lon) VALUES (?, 'iati', ?, ?, ?, ?, ?, 1.0, 33.0)"
+        )
+        for i in range(3):
+            con.execute(activity, [f"a{i}", f"a{i}", "S", "School NGO", "National NGO", "other"])
+        con.execute(activity, ["un", "un", "UN", "A UN agency", "United Nations", "other"])
+        window = (32.5, 0.5, 33.5, 1.5)
+        assert heatmap.top_ngos(con, window) == [
+            {"id": "S", "name": "School NGO", "activities": 3, "water_points": 0},
+            {"id": "W", "name": "Well NGO", "activities": 2, "water_points": 2},
+        ]  # the ministry and the UN agency are not NGOs
+        assert [n["id"] for n in heatmap.top_ngos(con, window, sectors=["water"])] == ["W"]
+        assert heatmap.top_ngos(con, (0, 0, 1, 1)) == []

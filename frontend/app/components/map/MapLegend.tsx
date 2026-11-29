@@ -46,7 +46,7 @@ interface Props {
   zoomedIn: boolean;
 }
 
-/** Floating card at the top right: the layer switches and what the colours mean. */
+/** Card in the column at the top right: the layer switches and what the colours mean. */
 export function MapLegend({
   showActivity,
   onShowActivity,
@@ -64,7 +64,7 @@ export function MapLegend({
 }: Props) {
   const [open, setOpen] = useState(true);
   return (
-    <div className="theme-dark absolute right-3 top-3 z-10 w-60 rounded-2xl border border-line bg-surface/95 text-xs shadow-float backdrop-blur">
+    <div className="theme-dark rounded-2xl border border-line bg-surface/95 text-xs shadow-float backdrop-blur">
       <button
         type="button"
         onClick={() => setOpen(!open)}
