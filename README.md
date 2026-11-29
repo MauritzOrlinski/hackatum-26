@@ -7,8 +7,6 @@ inconclusive / no evidence**, never as a score.
 
 - **Map.** Water points (WPDx), and analysed sites (wells, forest carbon
   projects, mini-grids) each with a comparison ring and indicator time series.
-  A click elsewhere opens the district: its indicators and the organisations
-  active there.
 - **Organisations.** A directory of everyone named on an activity, and a page
   per organisation with its projects, counted outputs and effect estimates.
 
@@ -154,8 +152,7 @@ district's outcome between the organisations with located activities there: by
 reported budget when all of them report one, otherwise equally. It is a sharing
 rule, not attribution.
 
-In the app, clicking a site shows the charts of its sector, and clicking
-anywhere else opens the district with its indicators and organisations.
+In the app, clicking a site shows the charts of its sector.
 
 What was found while collecting this, including the limits of tracing
 activities to organisations, is in [docs/overnight-report.md](docs/overnight-report.md).
@@ -308,9 +305,10 @@ basic sanitation) count in both scores (`heatmap.national_ranks`, `heatmap.combi
 - A district needs at least one local measurement to be scored: national figures adjust a
   score, they never make one.
 
-They have no map mode of their own. The district panel shows each with its value, year,
+They have no map mode of their own. `GET /regions/at` returns each with its value, year,
 source and history; observations older than ten years stay in the history but are left out of
-the scores.
+the scores. The district panel that showed this (`components/map/DistrictPanel.tsx`) is no
+longer opened from the map: a click on the map used to open it, which got in the way.
 
 Mortality is deaths before age five per 1,000 live births (lower is better); cooking is
 population with access to clean cooking fuels and technologies, in percent (higher is better).

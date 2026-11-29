@@ -25,7 +25,6 @@ import { addLandLayer } from "./landLayer";
 import type { OutcomeMode } from "./palette";
 import { AFRICA, AFRICA_PADDING, DETAIL_ZOOM } from "./zoom";
 import {
-  WATER_POINT_LAYER,
   addWaterPointLayers,
   setNgoOnly,
   setWaterPointOrgs,
@@ -67,8 +66,6 @@ interface Props {
   showWaterPoints: boolean;
   ngoOnly: boolean;
   onSelect: (pointId: string) => void;
-  /** A click on the map that hit neither a site nor a water point. */
-  onMapClick: (lon: number, lat: number) => void;
   /** Called when single sites and water points become visible or disappear. */
   onDetailChange: (zoomedIn: boolean) => void;
   /** Called once, when the map has drawn its first picture of Africa. */
@@ -95,14 +92,12 @@ export function MapView({
   showWaterPoints,
   ngoOnly,
   onSelect,
-  onMapClick,
   onDetailChange,
   onReady,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const onSelectRef = useLatest(onSelect);
-  const onMapClickRef = useLatest(onMapClick);
   const onDetailChangeRef = useLatest(onDetailChange);
   const onReadyRef = useLatest(onReady);
   const filterRef = useLatest({ sectors, orgIds, outcomeMode });
@@ -160,14 +155,6 @@ export function MapView({
       setNgoOnly(map, ngoOnlyRef.current);
       addSiteLayers(map, aoisRef.current);
 
-      map.on("click", (e) => {
-        const layers = [...SITE_CLICK_LAYERS, WATER_POINT_LAYER].filter((l) =>
-          map.getLayer(l),
-        );
-        if (map.queryRenderedFeatures(e.point, { layers }).length === 0) {
-          onMapClickRef.current(e.lngLat.lng, e.lngLat.lat);
-        }
-      });
       for (const layer of SITE_CLICK_LAYERS) {
         map.on("click", layer, (e) => {
           const id = e.features?.[0]?.properties?.parent_point_id;

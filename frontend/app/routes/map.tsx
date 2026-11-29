@@ -1,7 +1,6 @@
 import { Suspense, lazy, useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { DistrictPanel } from "~/components/map/DistrictPanel";
 import type { OutcomeMode } from "~/components/map/palette";
 import { MapLegend } from "~/components/map/MapLegend";
 import { MapPlaceholder } from "~/components/map/MapPlaceholder";
@@ -25,11 +24,8 @@ const MapView = lazy(() =>
 
 const NO_SITES: AoiCollection = { type: "FeatureCollection", features: [] };
 
-/** What the right-hand sheet shows: an analysed site, a district, or nothing. */
-type Selection =
-  | { kind: "site"; pointId: string }
-  | { kind: "district"; lon: number; lat: number }
-  | null;
+/** What the right-hand sheet shows: an analysed site, or nothing. */
+type Selection = { kind: "site"; pointId: string } | null;
 
 export default function MapPage() {
   // The analysed sites are only visible when zoomed in, so the page does not wait for
@@ -78,9 +74,6 @@ export default function MapPage() {
           showWaterPoints={showWaterPoints}
           ngoOnly={ngoOnly}
           onSelect={(pointId) => setSelection({ kind: "site", pointId })}
-          onMapClick={(lon, lat) =>
-            setSelection({ kind: "district", lon, lat })
-          }
           onDetailChange={setZoomedIn}
           onReady={() => setMapReady(true)}
         />
@@ -129,13 +122,6 @@ export default function MapPage() {
           <SitePanel
             pointId={selection.pointId}
             sector={sectorOf(selection.pointId)}
-            onClose={() => setSelection(null)}
-          />
-        )}
-        {selection?.kind === "district" && (
-          <DistrictPanel
-            lon={selection.lon}
-            lat={selection.lat}
             onClose={() => setSelection(null)}
           />
         )}
