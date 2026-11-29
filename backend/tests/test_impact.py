@@ -290,3 +290,39 @@ def test_top_ngos_counts_located_activity_of_ngos_inside_the_window(tmp_path, mo
         ]  # the ministry and the UN agency are not NGOs
         assert [n["id"] for n in heatmap.top_ngos(con, window, sectors=["water"])] == ["W"]
         assert heatmap.top_ngos(con, (0, 0, 1, 1)) == []
+
+
+def test_strength_is_an_exponential_scale_of_the_size_not_of_the_rank():
+    from waterpoint import heatmap
+
+    values = {f"d{i}": float(i) for i in range(21)}  # 0 .. 20; the best twentieth starts at 19
+    scaled = heatmap.strength(values, bottom=0.0)
+    assert scaled["d0"] == 0 and scaled["d19"] == scaled["d20"] == 1
+    # half-way to the top is far below half strength, where a rank would say about 0.5
+    assert 0.1 < scaled["d10"] < 0.25 and heatmap.ranks(values)["d10"] == 0.5
+    # a worse-than-nothing change shows as nothing, and one extreme district does not set the scale
+    assert heatmap.strength(values | {"bad": -5.0, "huge": 1e6}, bottom=0.0)["bad"] == 0
+    assert heatmap.strength(values | {"huge": 1e6}, bottom=0.0)["d10"] > 0.1
+
+
+def test_absolute_change_weights_sectors_by_how_well_they_are_measured():
+    from waterpoint import heatmap
+
+    lights = {f"d{i}": float(i) for i in range(21)}
+    water = {f"d{i}": 0.0 for i in range(21)} | {"d20": 10.0, "d19": 10.0, "d18": 10.0}
+    both = heatmap.outcome_strength({"energy": lights, "water": water})
+    # d18: lights below full strength, water at full; water counts half as much
+    lit = heatmap.strength(lights, 0.0)["d18"]
+    assert both["d18"] == pytest.approx((1.0 * lit + 0.5 * 1.0) / 1.5)
+    # more forest loss everywhere is no improvement anywhere: nothing to show
+    assert heatmap.outcome_strength({"forest": {f"d{i}": float(i) for i in range(21)}}) == {}
+
+
+def test_national_indicators_scale_an_absolute_score_and_never_make_one():
+    from waterpoint import heatmap
+
+    local = {"a": 0.4, "b": 0.0, "c": 0.9}
+    best, worst = [{"a": 1.0, "b": 1.0, "c": 1.0}], [{"a": 0.0}]
+    assert heatmap.adjusted(local, best) == pytest.approx({"a": 0.5, "b": 0.0, "c": 1.0})  # +25 %, capped
+    assert heatmap.adjusted(local, worst)["a"] == pytest.approx(0.3)
+    assert heatmap.adjusted(local, [{"a": 0.5}]) == local and heatmap.adjusted(local, []) == local

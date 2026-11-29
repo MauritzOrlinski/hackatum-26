@@ -7,27 +7,36 @@ import {
   FINANCIAL_COLOR,
   type HeatLayer,
   type OutcomeMode,
+  type OutcomeScale,
   WATER_STATUS,
   heatColor,
 } from "./palette";
 
-/** The orange layer in its two modes: tab label, title, and the ends of its scale. */
+/** The orange layer in its two modes: tab label, title, and the ends of its scale on each scale. */
 const OUTCOME: Record<
   OutcomeMode,
-  { tab: string; title: string; ends: [string, string] }
+  { tab: string; title: string; ends: Record<OutcomeScale, [string, string]> }
 > = {
   change: {
     tab: "Change",
     title: "Improvement since 2016–20",
-    ends: ["median", "most improved"],
+    ends: {
+      relative: ["median", "most improved"],
+      absolute: ["none", "large"],
+    },
   },
   wellbeing: {
     tab: "Economic wellbeing",
     title: "Economic wellbeing today",
-    ends: ["median", "best off"],
+    ends: { relative: ["median", "best off"], absolute: ["low", "high"] },
   },
 };
 const MODES: OutcomeMode[] = ["change", "wellbeing"];
+/** Relative: a district's rank among all districts. Absolute: the size of the measure. */
+const SCALES: [OutcomeScale, string][] = [
+  ["relative", "Relative"],
+  ["absolute", "Absolute"],
+];
 
 interface Props {
   showActivity: boolean;
@@ -36,6 +45,8 @@ interface Props {
   onShowOutcome: (show: boolean) => void;
   outcomeMode: OutcomeMode;
   onOutcomeMode: (mode: OutcomeMode) => void;
+  outcomeScale: OutcomeScale;
+  onOutcomeScale: (scale: OutcomeScale) => void;
   showFinancial: boolean;
   onShowFinancial: (show: boolean) => void;
   showWaterPoints: boolean;
@@ -54,6 +65,8 @@ export function MapLegend({
   onShowOutcome,
   outcomeMode,
   onOutcomeMode,
+  outcomeScale,
+  onOutcomeScale,
   showFinancial,
   onShowFinancial,
   showWaterPoints,
@@ -90,32 +103,25 @@ export function MapLegend({
             <HeatLayerRow
               layer="outcome"
               title={OUTCOME[outcomeMode].title}
-              ends={OUTCOME[outcomeMode].ends}
+              ends={OUTCOME[outcomeMode].ends[outcomeScale]}
               checked={showOutcome}
               onChange={onShowOutcome}
             />
             {showOutcome && (
-              <div
-                role="group"
-                aria-label="What the orange layer shows"
-                className="mt-2 flex rounded-lg border border-line p-0.5"
-              >
-                {MODES.map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={outcomeMode === mode}
-                    onClick={() => onOutcomeMode(mode)}
-                    className={`flex-1 rounded-md py-1 font-medium transition-colors ${
-                      outcomeMode === mode
-                        ? "bg-ink text-surface"
-                        : "text-muted hover:text-ink"
-                    }`}
-                  >
-                    {OUTCOME[mode].tab}
-                  </button>
-                ))}
-              </div>
+              <>
+                <Tabs
+                  label="What the orange layer shows"
+                  options={MODES.map((mode) => [mode, OUTCOME[mode].tab])}
+                  value={outcomeMode}
+                  onChange={onOutcomeMode}
+                />
+                <Tabs
+                  label="How the orange layer is scaled"
+                  options={SCALES}
+                  value={outcomeScale}
+                  onChange={onOutcomeScale}
+                />
+              </>
             )}
           </div>
 
@@ -174,6 +180,42 @@ export function MapLegend({
 }
 
 /** Switch for one heat map, with its colour scale underneath. */
+/** A row of buttons of which one is chosen. */
+function Tabs<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  /** Read by screen readers. */
+  label: string;
+  options: [T, string][];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="mt-2 flex rounded-lg border border-line p-0.5"
+    >
+      {options.map(([id, text]) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={value === id}
+          onClick={() => onChange(id)}
+          className={`flex-1 rounded-md py-1 font-medium transition-colors ${
+            value === id ? "bg-ink text-surface" : "text-muted hover:text-ink"
+          }`}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function HeatLayerRow({
   layer,
   title,
