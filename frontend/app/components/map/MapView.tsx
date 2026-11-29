@@ -23,7 +23,7 @@ import {
 } from "./siteLayers";
 import { addFinancialLayer, setFinancialVisible } from "./financialLayer";
 import { addLandLayer } from "./landLayer";
-import type { OutcomeMode, OutcomeScale } from "./palette";
+import type { OutcomeMode } from "./palette";
 import { AFRICA, AFRICA_PADDING, DETAIL_ZOOM } from "./zoom";
 import {
   addWaterPointLayers,
@@ -64,7 +64,6 @@ interface Props {
   showActivity: boolean;
   showOutcome: boolean;
   outcomeMode: OutcomeMode;
-  outcomeScale: OutcomeScale;
   showFinancial: boolean;
   showWaterPoints: boolean;
   ngoOnly: boolean;
@@ -94,7 +93,6 @@ export function MapView({
   showActivity,
   showOutcome,
   outcomeMode,
-  outcomeScale,
   showFinancial,
   showWaterPoints,
   ngoOnly,
@@ -113,7 +111,6 @@ export function MapView({
     sectors,
     orgIds,
     outcomeMode,
-    outcomeScale,
     indicators,
   });
   const showActivityRef = useLatest(showActivity);
@@ -217,7 +214,7 @@ export function MapView({
     const map = mapRef.current;
     if (map) setHeatFilter(map, filterRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sectorKey, orgKey, outcomeMode, outcomeScale, indicatorKey]);
+  }, [sectorKey, orgKey, outcomeMode, indicatorKey]);
 
   useEffect(() => {
     const map = mapRef.current;
