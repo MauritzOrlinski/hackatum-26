@@ -357,7 +357,13 @@ per district and does not change with the organisation.
 The second page treats every NGO as a borrower (`backend/src/waterpoint/market.py`).
 
 - **Our rate** comes from a scorecard over the NGO's records (track record, number of activities,
-  sites and water points, funders, countries, recent activity, reported budget). The score gives a rating
+  sites and water points, funders, countries, recent activity, reported budget). On top of the
+  record, the share of its measured districts that improved (see "Did an NGO contribute?") moves
+  the score by up to +10 points (twice the chance rate) or -5 (clearly below it); an NGO at the
+  chance rate, or without a measured district, gets 0. The share is pulled towards the chance
+  rate as if ten more districts had done as chance would, so a single district says little.
+  This assumes that an NGO whose districts improve is a better borrower; we have no repayment
+  data to test that. The score gives a rating
   from A to E, the rating a probability of default, and
   `rate = risk-free rate + risk premium + probability of default × loss given default`.
 - **Quotes**: on an NGO's page anyone can enter the yearly rate at which they would lend.

@@ -23,6 +23,18 @@ def test_scorecard_gives_full_points_to_a_long_broad_record_and_few_to_a_thin_on
     assert {f["factor"]: f["points"] for f in weak["factors"]}["Active recently"] == 0  # last start 2019
 
 
+def test_improved_districts_move_the_score_and_an_unmeasured_ngo_keeps_its_record():
+    points = lambda **districts: market.scorecard(WEAK | districts, TODAY)[-1]["points"]
+    assert points() == 0 and points(measured=0, improved=0) == 0
+    assert points(measured=40, improved=8) == 0  # exactly the chance rate
+    assert points(measured=40, improved=20) == 10 and points(measured=40, improved=0) == -5
+    # one lucky district says little: it is pulled towards the chance rate
+    assert 0 < points(measured=1, improved=1) < 5
+    record = market.model_rate(WEAK, TODAY)["score"]
+    assert market.model_rate(WEAK | {"measured": 40, "improved": 20}, TODAY)["score"] == pytest.approx(record + 10)
+    assert market.model_rate(STRONG | {"measured": 40, "improved": 20}, TODAY)["score"] == 100  # capped
+
+
 def test_rate_is_risk_free_plus_premium_plus_expected_loss():
     a = market.rate_from_score(90)
     # rating A: 1 % default, 60 % of the loan lost -> 0.6 points of expected loss
@@ -91,7 +103,8 @@ def test_market_lists_only_ngos_and_a_quote_moves_the_market_rate(client):
     assert [n["id"] for n in listing["ngos"]] == ["NGO-1"]  # the ministry is not an NGO
     before = client.get("/market/NGO-1/book").json()
     assert before["features"] == {"name": "Well Builders", "activities": 3, "first_year": 2015,
-                                  "last_year": 2024, "budget_usd": 300000.0, "countries": 1, "funders": 1}  # fmt: skip
+                                  "last_year": 2024, "budget_usd": 300000.0, "countries": 1, "funders": 1,
+                                  "measured": 0, "improved": 0}  # fmt: skip
     assert before["n_quotes"] == 0 and before["market_rate_pct"] == before["model_rate_pct"]
 
     after = client.post("/market/NGO-1/quotes", json={"rate_pct": 2.0}).json()
@@ -148,5 +161,5 @@ def test_an_ngo_known_only_from_water_points_can_be_quoted_too(client):
             )
     book = client.get("/market/name:well ngo/book").json()
     assert book["features"] == {"name": "Well NGO", "activities": 3, "first_year": 2012, "last_year": 2019,
-                                "budget_usd": None, "countries": 1, "funders": 0}  # fmt: skip
+                                "budget_usd": None, "countries": 1, "funders": 0, "measured": 0, "improved": 0}  # fmt: skip
     assert client.post("/market/name:well ngo/quotes", json={"rate_pct": 9}).json()["n_quotes"] == 1

@@ -18,7 +18,7 @@ give plausible rates, not benchmarks from data. And a quote is a statement, not 
 from datetime import UTC, date, datetime
 from math import log10
 
-from waterpoint import impact
+from waterpoint import contribution, impact
 from waterpoint.funding import FinancialProfile, LoanTerms, as_dict, assess_repayment
 from waterpoint.pipeline.iati import DATA_PUBLISHERS
 
@@ -44,6 +44,12 @@ RATINGS = [
 MIN_ACTIVITIES = 1  # every NGO with a record can be quoted; with few records it starts at the lowest rating
 FIRST_PLAUSIBLE_YEAR = 1980  # water point registries carry install years such as 1924
 MAX_QUOTE_PCT = 100.0
+IMPACT_PRIOR = 10  # districts at the chance rate added to every NGO's count (see improved_share)
+# Share of districts improved at which the impact factor is at its worst and at its best. The
+# chance rate of 0.2 lies a third of the way, which with the two limits below is 0 points.
+IMPACT_RANGE = (0.1, 0.4)
+IMPACT_MALUS = 5  # points lost when clearly fewer districts improved than by chance
+IMPACT_BONUS = 10  # points won when twice as many improved as by chance
 
 
 # --- rate estimation ----------------------------------------------------------
@@ -52,6 +58,13 @@ MAX_QUOTE_PCT = 100.0
 def _scale(value: float, low: float, high: float) -> float:
     """Where `value` lies between `low` and `high`, from 0 to 1."""
     return min(1.0, max(0.0, (value - low) / (high - low)))
+
+
+def improved_share(improved: int, measured: int) -> float:
+    """The share of an NGO's measured districts that improved, pulled towards the chance rate
+    while it has few of them: it counts as if IMPACT_PRIOR more districts had done as chance
+    would. An NGO without a measured district sits exactly at the chance rate."""
+    return (improved + IMPACT_PRIOR * contribution.BASE_RATE) / (measured + IMPACT_PRIOR)
 
 
 def scorecard(features: dict, today: date | None = None) -> list[dict]:
@@ -64,11 +77,17 @@ def scorecard(features: dict, today: date | None = None) -> list[dict]:
       spread         countries worked in
       still active   whether an activity started in the last three years
       budget         reported budget of the activities, where reported
+    and one that is not a record but a result:
+      impact         the share of its measured districts that improved (contribution.py).
+                     It moves the score from IMPACT_MALUS below to IMPACT_BONUS above the
+                     record; an NGO without a measured district gets 0, so its rate is the
+                     one its record gives
     """
     year = (today or date.today()).year
     first, last = features.get("first_year"), features.get("last_year")
     years = (last - first + 1) if first and last else 0
     budget = features.get("budget_usd") or 0
+    measured, improved = features.get("measured") or 0, features.get("improved") or 0
     factors = [
         ("Track record", f"{years} years", 25, _scale(years, 0, 15)),
         ("Activities and sites on record", str(features["activities"]), 20, _scale(log10(features["activities"]), 0.5, 2.5)),
@@ -78,9 +97,21 @@ def scorecard(features: dict, today: date | None = None) -> list[dict]:
         ("Reported budget", f"${budget:,.0f}" if budget else "none reported", 10,
          _scale(log10(budget), 5, 8) if budget > 0 else 0.0),
     ]  # fmt: skip
-    return [
+    record = [
         {"factor": name, "value": value, "points": round(share * most, 1), "max_points": most}
         for name, value, most, share in factors
+    ]
+    # on top of the record: points won or lost by what happened where the NGO worked
+    reach = IMPACT_BONUS + IMPACT_MALUS
+    impact_points = reach * _scale(improved_share(improved, measured), *IMPACT_RANGE) - IMPACT_MALUS
+    return [
+        *record,
+        {
+            "factor": "Districts improved",
+            "value": f"{improved} of {measured}" if measured else "none measured",
+            "points": round(impact_points, 1),
+            "max_points": IMPACT_BONUS,
+        },
     ]
 
 
@@ -107,7 +138,8 @@ def rate_from_score(score: float) -> dict:
 def model_rate(features: dict, today: date | None = None) -> dict:
     """Scorecard and rate for one NGO."""
     factors = scorecard(features, today)
-    return {**rate_from_score(sum(f["points"] for f in factors)), "factors": factors}
+    score = min(100.0, max(0.0, sum(f["points"] for f in factors)))
+    return {**rate_from_score(score), "factors": factors}
 
 
 # --- order book ---------------------------------------------------------------
@@ -232,8 +264,16 @@ def _features(con) -> dict[str, dict]:
                 GROUP BY a.organisation_id HAVING count(*) >= {MIN_ACTIVITIES}"""
         ).fetchall()
         keys = ("name", "activities", "first_year", "last_year", "budget_usd", "countries", "funders")
+        districts = {
+            org: {"measured": measured, "improved": improved}
+            for org, measured, improved in con.execute(
+                "SELECT organisation_id, measured, improved FROM ngo_contribution"
+            ).fetchall()
+        }
         return {
-            r[0]: dict(zip(keys, r[1:], strict=True)) for r in rows if r[0] not in DATA_PUBLISHERS and r[1]
+            r[0]: dict(zip(keys, r[1:], strict=True)) | districts.get(r[0], {"measured": 0, "improved": 0})
+            for r in rows
+            if r[0] not in DATA_PUBLISHERS and r[1]
         }
 
     return impact._cached("market-features", build)
