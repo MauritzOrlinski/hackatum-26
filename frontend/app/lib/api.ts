@@ -356,9 +356,15 @@ export interface MarketBook extends MarketRow {
   };
 }
 
-export const fetchMarket = (q: string, sort: MarketSort, limit: number) =>
+/** One page of the market list: `limit` NGOs from position `offset` on. */
+export const fetchMarket = (
+  q: string,
+  sort: MarketSort,
+  limit: number,
+  offset = 0,
+) =>
   get<{ total: number; ngos: MarketRow[] }>(
-    `/market?${new URLSearchParams({ q, sort, limit: String(limit) })}`,
+    `/market?${new URLSearchParams({ q, sort, limit: String(limit), offset: String(offset) })}`,
   );
 
 export const fetchBook = (id: string) =>
