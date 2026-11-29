@@ -13,6 +13,7 @@ import {
   type ImpactCount,
   type MarketRow,
   setTracked,
+  deleteAccount,
   signOut,
   withdrawQuote,
 } from "~/lib/api";
@@ -30,14 +31,7 @@ export default function AccountPage() {
   return (
     <Page>
       {account === undefined && <Skeleton lines={6} />}
-      {account === null && (
-        <>
-          <h1 className="mb-6 text-3xl font-semibold tracking-tight">
-            Sign in
-          </h1>
-          <SignInForm />
-        </>
-      )}
+      {account === null && <SignInForm />}
       {account && <AccountView account={account} />}
     </Page>
   );
@@ -117,6 +111,20 @@ function AccountView({ account }: { account: Account }) {
           onRemove={(id) => setTracked(id, false).then(setAccount)}
         />
       </Card>
+      <button
+        type="button"
+        onClick={() => {
+          if (
+            window.confirm(
+              "Delete your account with all positions and trackers? This cannot be undone.",
+            )
+          )
+            deleteAccount().then(() => setAccount(null));
+        }}
+        className="text-xs font-medium text-muted hover:text-ink"
+      >
+        Delete account
+      </button>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { NavLink } from "react-router";
 
+import { LegalLinks } from "~/components/legal/LegalLinks";
 import { useAccount } from "~/lib/account";
 import { ACCOUNT_PATH, MAP_PATH, MARKET_PATH } from "~/lib/paths";
 import { APP_NAME } from "~/lib/theme";
@@ -51,9 +52,14 @@ export function AppHeader() {
   );
 }
 
-/** Centred column for the pages that are not the map. */
+/** Centred column for the pages that are not the map, with the legal links at its foot. */
 export function Page({ children }: { children: React.ReactNode }) {
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</main>
+    <div className="mx-auto max-w-6xl px-4 sm:px-6">
+      <main className="py-8">{children}</main>
+      <footer className="border-t border-line py-4">
+        <LegalLinks className="text-subtle" />
+      </footer>
+    </div>
   );
 }

@@ -97,6 +97,14 @@ def account_of(con, token: str | None) -> dict | None:
     return {"id": row[0], "name": row[1]} if row else None
 
 
+def delete(con, account_id: str) -> None:
+    """Erase an account and everything that belongs to it: its positions (which also leave
+    the market rates), its trackers and its sessions."""
+    for table in ("quote", "tracker", "session"):
+        con.execute(f"DELETE FROM {table} WHERE account_id = ?", [account_id])
+    con.execute("DELETE FROM account WHERE id = ?", [account_id])
+
+
 # --- trackers and portfolio ---------------------------------------------------
 
 

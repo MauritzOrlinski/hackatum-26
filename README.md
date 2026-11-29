@@ -503,6 +503,16 @@ for 30 days.
 Accounts and quotes live in `data/app.duckdb`: replacing that file on the server replaces
 them too. There is no limit on sign-in attempts.
 
+### Impressum and privacy notice
+
+`/impressum` and `/privacy`, linked at the foot of every page and in the bottom left corner
+of the map. **Fill in `frontend/app/lib/legal.ts` before the site is public**: operator name,
+postal address, e-mail, hosting provider and how long the server keeps its access log. Until
+then both pages say that they are not complete. The texts describe what the code does (one
+session cookie, name and password hash, positions and trackers, map tiles from OpenFreeMap,
+fonts from our own server); change them when the code changes. They were not checked by a
+lawyer. An account can be deleted on its own page (`DELETE /account`).
+
 ## Deploy (Render, free plan)
 
 One Docker container serves both the website (`/`) and the API (`/api/*`). The

@@ -3,7 +3,7 @@
 /* Design tokens. Components use these names (text-ink, border-line, ...) and
    never raw greys, so the look can be changed in one place. */
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
 
   --color-canvas: #f6f7f9; /* page background */
   --color-surface: #ffffff; /* cards, panels */

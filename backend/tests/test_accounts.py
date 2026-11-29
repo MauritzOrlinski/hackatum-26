@@ -87,3 +87,15 @@ def test_positions_share_one_budget_and_cancelling_takes_the_quote_out(client): 
     assert client.delete("/account/portfolio/NGO-1").json()["invested_eur"] == 0
     book = client.get("/market/NGO-1/book").json()
     assert book["n_quotes"] == 0 and book["market_rate_pct"] == book["model_rate_pct"]
+
+
+def test_deleting_an_account_erases_it_and_takes_its_quotes_out_of_the_market(client):  # noqa: F811
+    client.post("/market/NGO-1/quotes", json={"rate_pct": 3})
+    client.put("/account/trackers/NGO-1")
+    assert client.delete("/account").json() == {"account": None}
+    assert client.get("/account").json() == {"account": None}
+    assert client.get("/market/NGO-1/book").json()["n_quotes"] == 0
+    assert (
+        client.post("/account/login", json={"name": "tester", "password": "long enough"}).status_code == 401
+    )
+    assert TestClient(client.app).delete("/account").status_code == 401  # nobody signed in

@@ -523,6 +523,9 @@ export const signIn = (
 
 export const signOut = () => send<unknown>("POST", "/account/logout");
 
+/** Erase the account with its positions and trackers. */
+export const deleteAccount = () => send<unknown>("DELETE", "/account");
+
 export const setTracked = (id: string, tracked: boolean) =>
   send<Account>(
     tracked ? "PUT" : "DELETE",

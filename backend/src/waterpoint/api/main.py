@@ -470,6 +470,15 @@ def account_logout(request: Request, response: Response) -> dict:
     return {"account": None}
 
 
+@router.delete("/account")
+def account_delete(request: Request, response: Response) -> dict:
+    """Erase the signed-in account with its positions, trackers and sessions."""
+    with db.connect() as con:
+        accounts.delete(con, _signed_in(con, request)["id"])
+    response.delete_cookie(SESSION_COOKIE)
+    return {"account": None}
+
+
 @router.put("/account/trackers/{org_id:path}")
 def account_track(org_id: str, request: Request) -> dict:
     """Follow an NGO. Returns the account as it is afterwards, like the two below."""
