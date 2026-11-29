@@ -9,8 +9,8 @@ const AXIS_Y = 58;
 const MAX_LISTED = 8;
 /** Room a marker's label needs, in the chart's own units. */
 const LABEL_WIDTH = 44;
-/** How far a marker steps aside when the other one is at the same rate. */
-const SIDE_STEP = 2;
+/** Gap between a marker's line and its label when the label stands beside it. */
+const LABEL_GAP = 3;
 
 /** The quotes on a rate axis, with our rate and the market rate marked. */
 export function OrderBook({ book }: { book: MarketBook }) {
@@ -21,8 +21,8 @@ export function OrderBook({ book }: { book: MarketBook }) {
   const x = (rate: number) =>
     PAD + ((rate - low) / (high - low)) * (WIDTH - 2 * PAD);
   const ticks = [low, (low + high) / 2, high];
-  // Without quotes the two rates are the same, and with few they are close: the two markers
-  // then stand side by side instead of on top of each other.
+  // Without quotes the two rates are the same, and with few they are close. The lines stay
+  // at their rates and may cover each other; the labels then stand to either side.
   const close =
     Math.abs(x(book.model_rate_pct) - x(book.market_rate_pct)) < LABEL_WIDTH;
   const oursLeft = book.model_rate_pct <= book.market_rate_pct;
@@ -112,14 +112,14 @@ function Marker({
   x: number;
   color: string;
   label: string;
-  /** "middle": alone, label centred. "left"/"right": next to the other marker. */
+  /** Where the label stands: centred over the line, or to one side of it. */
   side: "left" | "middle" | "right";
 }) {
-  const step = side === "left" ? -SIDE_STEP : side === "right" ? SIDE_STEP : 0;
+  const shift = side === "left" ? -LABEL_GAP : side === "right" ? LABEL_GAP : 0;
   const anchor =
     side === "left" ? "end" : side === "right" ? "start" : "middle";
   return (
-    <g transform={`translate(${step} 0)`}>
+    <g>
       <line
         x1={x}
         x2={x}
@@ -129,7 +129,7 @@ function Marker({
         strokeWidth={2}
       />
       <text
-        x={x}
+        x={x + shift}
         y={10}
         textAnchor={anchor}
         fontSize="11"
