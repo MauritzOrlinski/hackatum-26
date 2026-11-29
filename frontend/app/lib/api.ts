@@ -446,8 +446,9 @@ export interface Contribution {
     point_id: string;
     name: string | null;
     start_year: number;
-    /** nW/cm²/sr, site minus ring, after minus before the start. */
+    /** Change in night lights at the site minus that in its ring. */
     change: number;
+    /** Among all analysed sites: the best fifth improved, the worst fifth worsened. */
     result: "improved" | "no effect" | "worsened";
   }[];
   /** How often a district without any organisation counts as improved. */

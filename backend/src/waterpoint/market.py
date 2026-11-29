@@ -74,7 +74,7 @@ def scorecard(features: dict, today: date | None = None) -> list[dict]:
     """The factors of the score, each with what was measured and its points.
 
     The largest is a result, not a record:
-      impact         the share of its measured places (districts, and sites with a clear result)
+      impact         the share of its measured places (districts and analysed sites)
                      that improved (contribution.py),
                      IMPACT_POINTS of the 100. An NGO without a measured district is read
                      as the chance rate, a third of those points: neither proven nor ruled out

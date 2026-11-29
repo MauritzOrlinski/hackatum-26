@@ -88,9 +88,7 @@ def test_compute_stores_engagements_and_the_summary_of_an_organisation(tmp_path,
     )
 
 
-def test_a_site_is_judged_against_its_ring_and_counts_as_a_place_when_the_result_is_clear(
-    tmp_path, monkeypatch
-):
+def test_a_site_is_judged_against_its_ring_and_against_the_other_sites(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "test.duckdb")
     db.init_db()
@@ -104,26 +102,23 @@ def test_a_site_is_judged_against_its_ring_and_counts_as_a_place_when_the_result
                                          location_precision, region_id, start_date)
                VALUES ('a', 'water', 'test', 'a', 'NGO-1', 'UGA', 'point', 'D0', DATE '2019-06-01')"""
         )
-        # two sites that start in 2019: at "lit" the lights rise against the ring, at "flat" nothing moves
-        for point, rise in (("lit", 2.0), ("flat", 0.0)):
+        # six sites that start in 2019: at "lit" the lights rise against the ring, at the others nothing moves
+        for point in ("lit", "flat1", "flat2", "flat3", "flat4", "flat5"):
             for kind in ("site", "control"):
                 db.upsert_aoi(
                     con, id=f"{point}-{kind}", name=f"Site {point}", kind=kind, parent_point_id=point,
                     geom_wkt=square, install_date=date(2019, 6, 1), meta={"sector": "ngo", "organisation_id": "NGO-1"},
                 )  # fmt: skip
-                rows = []
-                for year in range(2015, 2024):
-                    lifted = rise if kind == "site" and year > 2019 else 0.0
-                    for month in range(1, 13):
-                        value = 1.0 + lifted + 0.01 * ((year + month) % 3)  # a little noise
-                        rows.append(IndicatorRow(date(year, month, 1), date(year, month, 28), value, 1.0))
+                rows = [
+                    IndicatorRow(date(year, month, 1), date(year, month, 28),
+                                 3.0 if (point, kind) == ("lit", "site") and year >= 2019 else 1.0, 1.0)
+                    for year in range(2015, 2024) for month in range(1, 13)
+                ]  # fmt: skip
                 db.upsert_indicator_values(con, f"{point}-{kind}", "ntl", "t", rows)
         contribution.compute(con, echo=lambda _: None)
         found = contribution.of_organisation(con, "NGO-1")
         places = con.execute(f"SELECT {contribution.PLACES} FROM ngo_contribution").fetchone()
-    assert (found["sites"], found["sites_improved"], found["sites_worsened"]) == (2, 1, 0)
-    assert {s["name"]: s["result"] for s in found["site_results"]} == {
-        "Site lit": "improved",
-        "Site flat": "no effect",
-    }
-    assert places == (1, 1)  # the district is not measurable here; the one clear site is the only place
+    assert (found["sites"], found["sites_improved"], found["sites_worsened"]) == (6, 1, 0)
+    results = {s["name"]: s["result"] for s in found["site_results"]}
+    assert results["Site lit"] == "improved" and results["Site flat1"] == "no effect"
+    assert places == (6, 1)  # the district is not measurable here; the six sites are the places

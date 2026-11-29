@@ -307,17 +307,15 @@ CREATE TABLE IF NOT EXISTS ngo_contribution (
 );
 
 -- The same question at single places: night lights at an NGO's site against the ring around
--- it, before and after the start (filled by contribution.py from the sites of
+-- it, from before to after the start (filled by contribution.py from the sites of
 -- `pipeline add-ngo-sites`).
 CREATE TABLE IF NOT EXISTS ngo_site (
     point_id        TEXT PRIMARY KEY,
     organisation_id TEXT NOT NULL,
     name            TEXT,
     start_year      INTEGER NOT NULL,
-    change          DOUBLE NOT NULL,   -- nW/cm2/sr, site minus ring, after minus before
-    low             DOUBLE,
-    high            DOUBLE,
-    result          TEXT NOT NULL      -- 'improved' | 'no effect' | 'worsened'
+    change          DOUBLE NOT NULL,   -- change in night lights at the site minus that in its ring
+    result          TEXT NOT NULL      -- 'improved' | 'no effect' | 'worsened', among all sites
 );
 ALTER TABLE ngo_contribution ADD COLUMN IF NOT EXISTS sites INTEGER DEFAULT 0;
 ALTER TABLE ngo_contribution ADD COLUMN IF NOT EXISTS sites_improved INTEGER DEFAULT 0;

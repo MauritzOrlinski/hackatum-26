@@ -22,12 +22,14 @@ and a verdict: is its share of improved districts higher than BASE_RATE by more 
 (one-sided binomial test)?
 
 Where an organisation's place of work is known precisely, the same question is asked at the
-place itself (sites, see `pipeline add-ngo-sites`): night lights within 1 km against the ring
-2 to 5 km around it, before and after the start (impact.site_effect). A site "improved" or
-"worsened" when the 95 % interval of that difference lies on one side of zero, and showed
-"no effect" otherwise. For the scores a site with a clear result counts like a district
-(PLACES); one without a clear result counts neither way, because at a single place that is
-mostly noise. So a site is a stricter test than a district: by chance about 1 in 40 improves.
+place itself (sites, see `pipeline add-ngo-sites`): the change in night lights within 1 km of
+it, minus the same change in the ring 2 to 5 km around it. There are no analysed places
+without an NGO to compare with, so sites are compared with each other: a site "improved" if
+that difference is among the best fifth of all analysed sites, "worsened" if among the worst
+fifth. That keeps the chance rate at BASE_RATE, so a site counts like a district in the
+scores (PLACES), but it is a ranking among NGO sites, not a comparison with doing nothing.
+(Testing each site on its own, by the year-to-year variation, called 2 in 5 sites clearly
+better or worse: towns and their outskirts drift apart whoever works there.)
 
 What this cannot do: organisations choose where they work, so a district that improved may
 have improved without them; a budget share divides credit, it does not show cause; night
@@ -56,8 +58,8 @@ ALPHA = 0.05
 IMPROVED, NO_EFFECT, WORSENED = "improved", "no effect", "worsened"
 MIN_MONTHS = 6  # months of night lights a year needs at a site to count
 # How districts and sites add up to the places an organisation is judged by, as SQL over
-# ngo_contribution: every measured district, and every site with a clear result.
-PLACES = "measured + sites_improved + sites_worsened AS measured, improved + sites_improved AS improved"
+# ngo_contribution: every measured district and every analysed site.
+PLACES = "measured + sites AS measured, improved + sites_improved AS improved"
 
 # One row per organisation and district: the first year, the number of activities and the
 # budget. Sources: the NGO activity dataset (points, placed in a district here) and the
@@ -128,7 +130,7 @@ def verdict(measured: int, improved: int) -> tuple[float | None, str]:
 
 def site_results(con) -> list[dict]:
     """Every NGO site with night lights on both sides of its start: the change at the site
-    relative to its ring, and what that says."""
+    minus the change in its ring, and where that lies among all sites."""
     sites = con.execute(
         """SELECT parent_point_id, json_extract_string(meta, '$.organisation_id'), name, year(install_date)
            FROM aoi WHERE kind = 'site' AND json_extract_string(meta, '$.sector') = 'ngo'"""
@@ -137,14 +139,14 @@ def site_results(con) -> list[dict]:
     lights = impact._yearly(con, ids, "ntl", MIN_MONTHS) if ids else {}
     out = []
     for point, org, name, start_year in sites:
-        effect = impact.site_effect(
-            lights.get(f"{point}-site", {}), lights.get(f"{point}-control", {}), start_year
-        )
-        if effect is None or effect["low"] is None:
-            continue
-        result = IMPROVED if effect["low"] > 0 else WORSENED if effect["high"] < 0 else NO_EFFECT
-        out.append({"point_id": point, "organisation_id": org, "name": name, "start_year": start_year,
-                    "change": effect["value"], "low": effect["low"], "high": effect["high"], "result": result})  # fmt: skip
+        at_site = window_change(lights.get(f"{point}-site", {}), start_year)
+        around = window_change(lights.get(f"{point}-control", {}), start_year)
+        if at_site is not None and around is not None:
+            out.append({"point_id": point, "organisation_id": org, "name": name, "start_year": start_year,
+                        "change": at_site - around})  # fmt: skip
+    everyone = sorted(site["change"] for site in out)
+    for site in out:
+        site["result"] = classify(site["change"], everyone)
     return out
 
 
@@ -275,7 +277,7 @@ def of_organisation(con, org_id: str) -> dict | None:
     ).fetchall()
     keys = ("district", "country", "start_year", "activities", "budget_usd", "share", "share_method",
             "other_orgs", "result")  # fmt: skip
-    site_keys = ("point_id", "name", "start_year", "change", "low", "high", "result")
+    site_keys = ("point_id", "name", "start_year", "change", "result")
     sites = con.execute(
         f"SELECT {', '.join(site_keys)} FROM ngo_site WHERE organisation_id = ? ORDER BY start_year, name",
         [org_id],

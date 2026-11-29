@@ -441,6 +441,27 @@ whole district; the districts of one organisation in one country and year move t
 the test is more confident than it should be; and only 3 % of engagements have budgets for
 every organisation in the district, so nearly all shares are by number of activities.
 
+#### Sites: the same question at the place itself
+
+Where an NGO's place of work is known precisely, it also gets a site analysis like the
+water points: a 1 km disc against the ring 2 to 5 km around it.
+
+```
+uv run pipeline add-ngo-sites --per-org 3            # up to 3 places per NGO, largest budget first
+uv run pipeline compute --indicator ntl --aoi sector:ngo --workers 2   # Earth Engine, about 2.5 s per area, restartable
+uv run pipeline compute-contribution                 # judges the sites and refreshes the scores
+```
+
+Places come from aid activities and water points with coordinates of precision "point", a start
+between 2015 and 2024, and a coordinate that fewer than 25 activities share. The measure is the
+change in night lights at the site minus the change in its ring. There are no analysed places
+without an NGO, so sites are ranked against each other: the best fifth "improved", the worst
+fifth "worsened". That keeps the chance rate at 20 %, so a site counts like a district in the
+score and in the account impact score, but it is a ranking among NGO sites, not a comparison
+with doing nothing. A first version tested each site on its own against its year-to-year
+variation; it called 2 in 5 sites clearly better or worse, because towns and their outskirts
+drift apart whoever works there, and was dropped.
+
 ### Accounts, portfolio and trackers
 
 Quoting needs an account (`/account`, code in `backend/src/waterpoint/accounts.py`): a name
