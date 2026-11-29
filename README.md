@@ -356,8 +356,8 @@ per district and does not change with the organisation.
 
 The second page treats every NGO as a borrower (`backend/src/waterpoint/market.py`).
 
-- **Our rate** comes from a scorecard over the NGO's activity records (track record, activities
-  implemented, funders, countries, recent activity, reported budget). The score gives a rating
+- **Our rate** comes from a scorecard over the NGO's records (track record, number of activities,
+  sites and water points, funders, countries, recent activity, reported budget). The score gives a rating
   from A to E, the rating a probability of default, and
   `rate = risk-free rate + risk premium + probability of default × loss given default`.
 - **Quotes**: on an NGO's page anyone can enter the yearly rate at which they would lend.
@@ -369,7 +369,10 @@ The second page treats every NGO as a borrower (`backend/src/waterpoint/market.p
 The scorecard reads activity records, not accounts: we hold no income, debt or reserves for
 these organisations. The risk-free rate, the default probabilities, the premiums and the loss
 given default are placeholder assumptions at the top of `market.py`, and a quote is a statement
-of interest, not money. 2,471 NGOs with at least three implemented activities are rated.
+of interest, not money. Every NGO with at least one record is rated, about 15,400: aid
+activities it implemented, water points, registry sites, or an entry in the NGO activity dataset.
+Three quarters of them have so few records that they start at the lowest rating; funders and
+budgets are only known for aid activities, so an NGO known from water points scores nothing there.
 
 The NGO page also keeps what the organisation page showed: counted outputs, effect estimates
 with a verdict (water points against peers, sites against their comparison ring, districts

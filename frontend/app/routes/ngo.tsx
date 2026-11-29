@@ -40,8 +40,9 @@ export default function NgoPage() {
   const id = params.get("id") ?? "";
   const state = useAsync(
     async () => ({
-      profile: await fetchOrganisation(id),
-      // organisations we could not rate have no book
+      // either can be missing: organisations we do not rate have no book, and NGOs known
+      // only from the activity dataset have no profile
+      profile: await fetchOrganisation(id).catch(() => null),
       book: await fetchBook(id).catch(() => null),
     }),
     [id],
@@ -60,13 +61,18 @@ export default function NgoPage() {
         {state.status === "error" && (
           <Notice>This organisation could not be loaded.</Notice>
         )}
-        {state.status === "ready" && (
-          <Profile
-            key={id}
-            profile={state.data.profile}
-            initialBook={state.data.book}
-          />
-        )}
+        {state.status === "ready" &&
+          (state.data.profile ? (
+            <Profile
+              key={id}
+              profile={state.data.profile}
+              initialBook={state.data.book}
+            />
+          ) : state.data.book ? (
+            <BookOnly key={id} initialBook={state.data.book} />
+          ) : (
+            <Notice>This organisation could not be loaded.</Notice>
+          ))}
       </div>
     </Page>
   );
@@ -146,6 +152,22 @@ function MarketSection({
   );
 }
 
+/** An NGO we can rate but have no activity profile for: its rate, quotes and order book. */
+function BookOnly({ initialBook }: { initialBook: MarketBook }) {
+  const [book, setBook] = useState(initialBook);
+  return (
+    <div className="space-y-8">
+      <header>
+        <h1 className="text-3xl font-semibold tracking-tight">{book.name}</h1>
+        <div className="mt-3">
+          <RatingBadge rating={book.rating} />
+        </div>
+      </header>
+      <MarketSection book={book} onQuoted={setBook} />
+    </div>
+  );
+}
+
 function Profile({
   profile,
   initialBook,
@@ -206,8 +228,8 @@ function Profile({
         <MarketSection book={book} onQuoted={setBook} />
       ) : (
         <Notice>
-          Not rated as a borrower: we rate NGOs that implemented at least three
-          recorded activities.
+          Not rated as a borrower: only NGOs are, and this organisation is not
+          recorded as one.
         </Notice>
       )}
 

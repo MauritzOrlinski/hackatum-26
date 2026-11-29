@@ -21,6 +21,7 @@ from statistics import median
 
 from waterpoint import impact
 from waterpoint.funding import FinancialProfile, LoanTerms, as_dict, assess_repayment
+from waterpoint.pipeline.iati import DATA_PUBLISHERS
 
 # --- assumptions: change them here, nowhere else ------------------------------
 
@@ -39,7 +40,8 @@ RATINGS = [
     ("D", 20, 0.10, 5.5),
     ("E", 0, 0.20, 8.0),
 ]
-MIN_ACTIVITIES = 3  # fewer implemented activities than this: too little to rate
+MIN_ACTIVITIES = 1  # every NGO with a record can be quoted; with few records it starts at the lowest rating
+FIRST_PLAUSIBLE_YEAR = 1980  # water point registries carry install years such as 1924
 MAX_QUOTE_PCT = 100.0
 
 
@@ -56,7 +58,7 @@ def scorecard(features: dict, today: date | None = None) -> list[dict]:
 
     All of them are proxies read from activity records, not from accounts:
       track record   years between the first and the latest activity
-      scale          activities implemented
+      scale          activities, sites and water points on record
       funders        different funders named on those activities (fewer = more dependent)
       spread         countries worked in
       still active   whether an activity started in the last three years
@@ -68,7 +70,7 @@ def scorecard(features: dict, today: date | None = None) -> list[dict]:
     budget = features.get("budget_usd") or 0
     factors = [
         ("Track record", f"{years} years", 25, _scale(years, 0, 15)),
-        ("Activities implemented", str(features["activities"]), 20, _scale(log10(features["activities"]), 0.5, 2.5)),
+        ("Activities and sites on record", str(features["activities"]), 20, _scale(log10(features["activities"]), 0.5, 2.5)),
         ("Funders", str(features["funders"]), 20, _scale(features["funders"], 0, 8)),
         ("Countries", str(features["countries"]), 10, _scale(features["countries"], 1, 6)),
         ("Active recently", "yes" if last and last >= year - 3 else "no", 15, 1.0 if last and last >= year - 3 else 0.0),
@@ -148,35 +150,66 @@ def implied_default_probability(rate_pct: float, risk_premium_pct: float) -> flo
 
 
 def _features(con) -> dict[str, dict]:
-    """Organisation id -> what the scorecard needs, for NGOs with enough implemented activities."""
+    """Organisation id -> what the scorecard needs, for every NGO with enough records.
+
+    An NGO's records are the aid activities it implemented, its water points and registry
+    sites, and its entries in the cleaned NGO activity dataset. Funders and budgets are only
+    known for the aid activities, so an NGO known from water points alone scores nothing there.
+    """
 
     def build():
         rows = con.execute(
-            f"""WITH mine AS (  -- activities an NGO implemented
+            f"""WITH implemented AS (  -- aid activities an NGO implemented
                     SELECT io.organisation_id, io.source, io.source_id
                     FROM intervention_org io JOIN organisation o ON o.id = io.organisation_id
                     WHERE io.role = 'implementing' AND o.org_type = 'ngo'
                 ),
-                acts AS (  -- one row per activity: an activity has a row per sector and location
-                    SELECT m.organisation_id, m.source, m.source_id, min(i.start_date) AS started,
+                records AS (
+                    -- aid activities: one row each, although an activity has a row per sector and place
+                    SELECT m.organisation_id, 'iati:' || m.source_id AS key, min(i.start_date) AS started,
                            sum(i.budget_usd) AS budget, list(DISTINCT i.country) AS countries
-                    FROM mine m JOIN intervention i ON i.source = m.source AND i.source_id = m.source_id
+                    FROM implemented m JOIN intervention i ON i.source = m.source AND i.source_id = m.source_id
                     GROUP BY ALL
+                    UNION ALL  -- water points and registry sites
+                    SELECT i.organisation_id, i.source || ':' || i.source_id, i.start_date, NULL, [i.country]
+                    FROM intervention i JOIN organisation o ON o.id = i.organisation_id
+                    WHERE i.source <> 'iati' AND o.org_type = 'ngo'
+                    UNION ALL  -- the cleaned NGO activity dataset; its aid activities share the key above
+                    SELECT organisation_id, CASE WHEN source = 'iati' THEN 'iati:' || activity_id ELSE map_key END,
+                           min(start_date), NULL, list(DISTINCT country)
+                    FROM ngo_activity WHERE org_type ILIKE '%NGO%' AND organisation_id IS NOT NULL
+                    GROUP BY ALL
+                ),
+                per_record AS (  -- an aid activity can be in two of the three parts
+                    SELECT organisation_id, key, min(started) AS started, max(budget) AS budget,
+                           flatten(list(countries)) AS countries
+                    FROM records GROUP BY ALL
                 ),
                 funders AS (
                     SELECT m.organisation_id, count(DISTINCT f.organisation_id) AS n
-                    FROM mine m JOIN intervention_org f
+                    FROM implemented m JOIN intervention_org f
                       ON f.source = m.source AND f.source_id = m.source_id AND f.role = 'funding'
                     WHERE f.organisation_id <> m.organisation_id GROUP BY 1
+                ),
+                names AS (
+                    SELECT organisation_id, any_value(org_name) AS name FROM ngo_activity GROUP BY 1
                 )
-                SELECT a.organisation_id, o.name, count(*), min(year(a.started)), max(year(a.started)),
-                       sum(a.budget), len(list_distinct(flatten(list(a.countries)))), coalesce(f.n, 0)
-                FROM acts a JOIN organisation o ON o.id = a.organisation_id
+                SELECT a.organisation_id, coalesce(any_value(o.name), any_value(n.name)), count(*),
+                       min(year(a.started)) FILTER (WHERE year(a.started) BETWEEN {FIRST_PLAUSIBLE_YEAR} AND year(current_date)),
+                       max(year(a.started)) FILTER (WHERE year(a.started) BETWEEN {FIRST_PLAUSIBLE_YEAR} AND year(current_date)),
+                       sum(a.budget),
+                       len(list_filter(list_distinct(flatten(list(a.countries))), lambda c: c IS NOT NULL)),
+                       coalesce(any_value(f.n), 0)
+                FROM per_record a
+                LEFT JOIN organisation o ON o.id = a.organisation_id
+                LEFT JOIN names n ON n.organisation_id = a.organisation_id
                 LEFT JOIN funders f ON f.organisation_id = a.organisation_id
-                GROUP BY a.organisation_id, o.name, f.n HAVING count(*) >= {MIN_ACTIVITIES}"""
+                GROUP BY a.organisation_id HAVING count(*) >= {MIN_ACTIVITIES}"""
         ).fetchall()
         keys = ("name", "activities", "first_year", "last_year", "budget_usd", "countries", "funders")
-        return {r[0]: dict(zip(keys, r[1:], strict=True)) for r in rows}
+        return {
+            r[0]: dict(zip(keys, r[1:], strict=True)) for r in rows if r[0] not in DATA_PUBLISHERS and r[1]
+        }
 
     return impact._cached("market-features", build)
 

@@ -123,3 +123,19 @@ def test_repayment_check_needs_finances_and_reports_what_is_missing(client):
 
     assert client.post("/market/NOBODY/repayment", json=loan).status_code == 404
     assert client.post("/market/NGO-1/repayment", json={"loan_amount": -5, "years": 4}).status_code == 422
+
+
+def test_an_ngo_known_only_from_water_points_can_be_quoted_too(client):
+    with db.connect() as con:
+        con.execute("INSERT INTO organisation VALUES ('name:well ngo', 'Well NGO', 'ngo', NULL, 'wpdx')")
+        for i, year in enumerate((1924, 2012, 2019)):  # 1924 is one of the registry's impossible years
+            con.execute(
+                """INSERT INTO intervention (id, sector, source, source_id, organisation_id, country, lat, lon,
+                                             location_precision, start_date)
+                   VALUES (?, 'water', 'wpdx', ?, 'name:well ngo', 'UGA', 1.0, 33.0, 'point', ?)""",
+                [f"w{i}", f"w{i}", date(year, 7, 1)],
+            )
+    book = client.get("/market/name:well ngo/book").json()
+    assert book["features"] == {"name": "Well NGO", "activities": 3, "first_year": 2012, "last_year": 2019,
+                                "budget_usd": None, "countries": 1, "funders": 0}  # fmt: skip
+    assert client.post("/market/name:well ngo/quotes", json={"rate_pct": 9}).json()["n_quotes"] == 1
